@@ -1,0 +1,414 @@
+import { ArrowLeft, Globe, Lock, Save } from 'lucide-react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { stepsToMermaid, type DagStepLike, type DiagramDirection } from '~/lib/dag'
+import { DIFFICULTY_LABELS } from '~/lib/labels'
+import type { RecipeCreateUpdateInput } from '~/lib/schemas'
+import type { CategoryDto, Difficulty, RecipeDetailDto, TagDto } from '~/lib/types'
+import { createRecipeFn, updateRecipeFn } from '~/server/recipes.functions'
+import { CoverImageUploader } from './CoverImageUploader'
+import {
+  createEmptyIngredient,
+  createIngredientKey,
+  IngredientEditorPanel,
+  type IngredientDraft,
+} from './IngredientEditorPanel'
+import { MermaidRenderer } from './MermaidRenderer'
+import { StepEditorPanel } from './StepEditorPanel'
+
+interface RecipeFormProps {
+  categories: CategoryDto[]
+  tags: TagDto[]
+  existingRecipe?: RecipeDetailDto
+}
+
+export function RecipeForm({ categories, tags, existingRecipe }: RecipeFormProps) {
+  const navigate = useNavigate()
+  const [createdId, setCreatedId] = useState<number | null>(existingRecipe?.id ?? null)
+  const isEdit = createdId != null
+
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const [title, setTitle] = useState(existingRecipe?.title ?? '')
+  const [description, setDescription] = useState(existingRecipe?.description ?? '')
+  const [categoryId, setCategoryId] = useState<number>(
+    existingRecipe?.category.id ?? categories[0]?.id ?? 0,
+  )
+  const [difficulty, setDifficulty] = useState<Difficulty>(existingRecipe?.difficulty ?? 'MEDIUM')
+  const [isPrivate, setIsPrivate] = useState<boolean>(existingRecipe?.isPrivate ?? false)
+  const [baseServings, setBaseServings] = useState(existingRecipe?.baseServings ?? 4)
+  const [prepTimeMin, setPrepTimeMin] = useState(existingRecipe?.prepTimeMin ?? 10)
+  const [cookTimeMin, setCookTimeMin] = useState(existingRecipe?.cookTimeMin ?? 20)
+  const [selectedTagIds, setSelectedTagIds] = useState<number[]>(
+    existingRecipe?.tags.map((t) => t.id) ?? [],
+  )
+  const [ingredients, setIngredients] = useState<IngredientDraft[]>(() =>
+    existingRecipe && existingRecipe.ingredients.length > 0
+      ? existingRecipe.ingredients.map((ing) => ({
+          key: createIngredientKey(),
+          name: ing.name,
+          amount: ing.amount != null ? String(ing.amount) : '',
+          unit: ing.unit,
+          scalable: ing.scalable,
+          note: ing.note ?? '',
+        }))
+      : [createEmptyIngredient()],
+  )
+  const [steps, setSteps] = useState<DagStepLike[]>(
+    existingRecipe?.steps.map((s) => ({
+      stepNumber: s.stepNumber,
+      title: s.title,
+      description: s.description,
+      durationMin: s.durationMin,
+      dependsOn: [...s.dependsOn],
+    })) ?? [],
+  )
+  const [direction, setDirection] = useState<DiagramDirection>('TD')
+
+  const [existingImageUrl, setExistingImageUrl] = useState<string | null>(
+    existingRecipe?.imageUrl ?? null,
+  )
+  const [removeExistingImage, setRemoveExistingImage] = useState(false)
+  const [newImageFile, setNewImageFile] = useState<File | null>(null)
+  const [newImagePreview, setNewImagePreview] = useState<string | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (newImagePreview) URL.revokeObjectURL(newImagePreview)
+    }
+  }, [newImagePreview])
+
+  const mermaidCode = useMemo(() => stepsToMermaid(steps, { direction }), [steps, direction])
+
+  const toggleTag = (tagId: number) => {
+    setSelectedTagIds((prev) =>
+      prev.includes(tagId) ? prev.filter((item) => item !== tagId) : [...prev, tagId],
+    )
+  }
+
+  const handleImageSelect = (file: File) => {
+    if (newImagePreview) URL.revokeObjectURL(newImagePreview)
+    setNewImageFile(file)
+    setNewImagePreview(URL.createObjectURL(file))
+    setRemoveExistingImage(false)
+    setError(null)
+  }
+
+  const clearImageSelection = () => {
+    if (newImagePreview) URL.revokeObjectURL(newImagePreview)
+    setNewImageFile(null)
+    setNewImagePreview(null)
+    if (existingImageUrl) setRemoveExistingImage(true)
+  }
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    setError(null)
+
+    const cleanedIngredients = ingredients.filter((i) => i.name.trim().length > 0)
+    if (cleanedIngredients.length === 0) {
+      setError('Adj meg legalább egy hozzávalót!')
+      return
+    }
+
+    const payload: RecipeCreateUpdateInput = {
+      title: title.trim(),
+      description: description.trim(),
+      baseServings,
+      prepTimeMin,
+      cookTimeMin,
+      difficulty,
+      isPrivate,
+      categoryId,
+      tagIds: selectedTagIds,
+      ingredients: cleanedIngredients.map((ing) => ({
+        name: ing.name.trim(),
+        amount:
+          ing.unit === 'IZLES_SZERINT' || ing.amount.trim() === ''
+            ? null
+            : Number(ing.amount.replace(',', '.')),
+        unit: ing.unit,
+        scalable: ing.unit === 'IZLES_SZERINT' ? false : ing.scalable,
+        note: ing.note.trim() || null,
+      })),
+      steps: steps.map((s) => ({
+        stepNumber: s.stepNumber,
+        title: s.title.trim(),
+        description: s.description.trim(),
+        durationMin: s.durationMin,
+        dependsOn: s.dependsOn,
+      })),
+    }
+
+    setSaving(true)
+    try {
+      let saved: RecipeDetailDto
+      if (createdId != null) {
+        saved = await updateRecipeFn({ data: { id: createdId, payload } })
+      } else {
+        saved = await createRecipeFn({ data: payload })
+        // Persist created ID immediately so a retry after image upload error updates instead of duplicating
+        setCreatedId(saved.id)
+      }
+
+      if (newImageFile) {
+        const formData = new FormData()
+        formData.append('file', newImageFile)
+        const uploadRes = await fetch(`/api/recipes/${saved.id}/image`, {
+          method: 'POST',
+          body: formData,
+        })
+        if (!uploadRes.ok) {
+          const body = (await uploadRes.json().catch(() => ({}))) as { detail?: string }
+          throw new Error(body.detail ?? 'A borítókép feltöltése sikertelen.')
+        }
+      } else if (isEdit && removeExistingImage && existingImageUrl) {
+        const delRes = await fetch(`/api/recipes/${saved.id}/image`, { method: 'DELETE' })
+        if (!delRes.ok) {
+          throw new Error('A borítókép törlése sikertelen.')
+        }
+        setExistingImageUrl(null)
+      }
+
+      await navigate({ to: '/recipes/$id', params: { id: String(saved.id) } })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Nem sikerült elmenteni a receptet.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const displayedPreview = newImagePreview ?? (!removeExistingImage ? existingImageUrl : null)
+
+  return (
+    <form className="page-stack" onSubmit={(e) => void handleSubmit(e)}>
+      <div className="page-head">
+        <div>
+          {existingRecipe ? (
+            <Link to="/recipes/$id" params={{ id: String(existingRecipe.id) }} className="back-link">
+              <ArrowLeft size={15} /> Vissza a recepthez
+            </Link>
+          ) : (
+            <Link to="/" className="back-link">
+              <ArrowLeft size={15} /> Vissza a receptekhez
+            </Link>
+          )}
+          <h1 style={{ marginTop: 6 }}>
+            {existingRecipe ? 'Recept szerkesztése' : 'Új recept létrehozása'}
+          </h1>
+        </div>
+
+        <button type="submit" className="btn btn-primary" disabled={saving}>
+          <Save size={15} /> {saving ? 'Mentés...' : 'Recept mentése'}
+        </button>
+      </div>
+
+      {error && <div className="alert alert-error">{error}</div>}
+
+      <section className="card form-stack">
+        <h2 className="section-title">Alapadatok</h2>
+
+        <div className="form-grid-2">
+          <label className="field">
+            <span>Recept neve *</span>
+            <input
+              type="text"
+              required
+              minLength={3}
+              maxLength={120}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="pl. Carbonara spagetti"
+            />
+          </label>
+
+          <label className="field">
+            <span>Kategória *</span>
+            <select
+              required
+              value={categoryId}
+              onChange={(e) => setCategoryId(Number(e.target.value))}
+            >
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <label className="field">
+          <span>Rövid leírás</span>
+          <textarea
+            rows={3}
+            maxLength={2000}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Milyen ez az étel? Mi a titka?"
+          />
+        </label>
+
+        <div className="privacy-toggle-box">
+          <div>
+            <strong>Láthatóság</strong>
+            <p className="muted-sm">
+              {isPrivate
+                ? 'Privát recept — csak te (és az adminisztrátorok) láthatod. Nem jelenik meg a toplistában vagy mások keresésében.'
+                : 'Nyilvános recept — bárki megtekintheti, csillagozhatja és lemásolhatja.'}
+            </p>
+          </div>
+          <div className="segmented-control" role="radiogroup" aria-label="Recept láthatósága">
+            <button
+              type="button"
+              className={!isPrivate ? 'seg-active' : ''}
+              onClick={() => setIsPrivate(false)}
+            >
+              <Globe size={14} /> Nyilvános
+            </button>
+            <button
+              type="button"
+              className={isPrivate ? 'seg-active' : ''}
+              onClick={() => setIsPrivate(true)}
+            >
+              <Lock size={14} /> Privát
+            </button>
+          </div>
+        </div>
+
+        <div className="form-grid-4">
+          <label className="field">
+            <span>Alap adagszám *</span>
+            <input
+              type="number"
+              required
+              min={1}
+              max={99}
+              value={baseServings}
+              onChange={(e) => setBaseServings(Math.max(1, Number(e.target.value) || 1))}
+            />
+          </label>
+
+          <label className="field">
+            <span>Előkészítés (perc)</span>
+            <input
+              type="number"
+              required
+              min={0}
+              max={1440}
+              value={prepTimeMin}
+              onChange={(e) => setPrepTimeMin(Math.max(0, Number(e.target.value) || 0))}
+            />
+          </label>
+
+          <label className="field">
+            <span>Főzés / sütés (perc)</span>
+            <input
+              type="number"
+              required
+              min={0}
+              max={1440}
+              value={cookTimeMin}
+              onChange={(e) => setCookTimeMin(Math.max(0, Number(e.target.value) || 0))}
+            />
+          </label>
+
+          <label className="field">
+            <span>Nehézség</span>
+            <select
+              value={difficulty}
+              onChange={(e) => setDifficulty(e.target.value as Difficulty)}
+            >
+              {(['EASY', 'MEDIUM', 'HARD'] as Difficulty[]).map((d) => (
+                <option key={d} value={d}>
+                  {DIFFICULTY_LABELS[d]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="field">
+          <span>Címkék</span>
+          <div className="tag-chip-list">
+            {tags.map((tag) => {
+              const selected = selectedTagIds.includes(tag.id)
+              return (
+                <button
+                  key={tag.id}
+                  type="button"
+                  className={`filter-chip ${selected ? 'selected' : ''}`}
+                  onClick={() => toggleTag(tag.id)}
+                >
+                  #{tag.name}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <CoverImageUploader
+          previewUrl={displayedPreview}
+          onFileSelect={handleImageSelect}
+          onRemove={clearImageSelection}
+          onError={setError}
+        />
+      </section>
+
+      <IngredientEditorPanel ingredients={ingredients} onIngredientsChange={setIngredients} />
+
+      <section className="card form-stack">
+        <div className="cook-toolbar">
+          <div>
+            <h2 className="section-title">Elkészítési lépések &amp; Folyamatábra (DAG)</h2>
+            <p className="muted-sm">
+              Ha lépéseket adsz meg, a recept oldalán interaktív Főzés mód, időzítők és folyamatábra
+              is elérhető lesz.
+            </p>
+          </div>
+          <div className="segmented-control">
+            <button
+              type="button"
+              className={direction === 'TD' ? 'seg-active' : ''}
+              onClick={() => setDirection('TD')}
+            >
+              Fentről ↓
+            </button>
+            <button
+              type="button"
+              className={direction === 'LR' ? 'seg-active' : ''}
+              onClick={() => setDirection('LR')}
+            >
+              Balról →
+            </button>
+          </div>
+        </div>
+
+        <div className="cook-split-grid">
+          <StepEditorPanel steps={steps} onStepsChange={setSteps} />
+          <MermaidRenderer
+            code={mermaidCode}
+            title="Élő folyamatábra előnézet"
+            emptyMessage="Adj hozzá lépéseket bal oldalon, és itt automatikusan megjelenik a folyamatábra."
+          />
+        </div>
+      </section>
+
+      <div className="form-footer-actions">
+        {existingRecipe ? (
+          <Link to="/recipes/$id" params={{ id: String(existingRecipe.id) }} className="btn btn-outline">
+            Mégse
+          </Link>
+        ) : (
+          <Link to="/" className="btn btn-outline">
+            Mégse
+          </Link>
+        )}
+        <button type="submit" className="btn btn-primary" disabled={saving}>
+          <Save size={15} /> {saving ? 'Mentés...' : 'Recept mentése'}
+        </button>
+      </div>
+    </form>
+  )
+}
