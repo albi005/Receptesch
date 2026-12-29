@@ -73,6 +73,11 @@ function recipeDetailToInput(recipe: RecipeDetailDto) {
       description: step.description,
       durationMin: step.durationMin,
       dependsOn: step.dependsOn,
+      ingredients: step.ingredients.map((ing) => ({
+        ingredientIndex: ing.ingredientIndex,
+        amount: ing.amount,
+        note: ing.note,
+      })),
     })),
   }
 }
@@ -100,7 +105,7 @@ const ingredientInputSchema = recipeIngredientInputSchema.describe(
 )
 
 const stepInputSchema = recipeStepInputSchema.describe(
-  'Recipe step. stepNumber is 1-based; dependsOn lists earlier step numbers that must finish first.',
+  'Recipe step. stepNumber is 1-based; dependsOn lists earlier step numbers that must finish first; ingredients optionally links 0-based ingredientIndex values (and optional per-step partial amount/note) used in this step.',
 )
 
 const recipeCreateFields = {

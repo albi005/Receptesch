@@ -20,6 +20,7 @@ import {
   recipes,
   recipeStars,
   recipeStepDependencies,
+  recipeStepIngredients,
   recipeSteps,
   recipeTags,
   tags,
@@ -438,13 +439,19 @@ export async function getRecipeById(
     ])
 
   const stepIds = stepRows.map((s) => s.id)
-  const depRows =
+  const [depRows, stepIngRows] =
     stepIds.length > 0
-      ? await db
-          .select()
-          .from(recipeStepDependencies)
-          .where(inArray(recipeStepDependencies.stepId, stepIds))
-      : []
+      ? await Promise.all([
+          db
+            .select()
+            .from(recipeStepDependencies)
+            .where(inArray(recipeStepDependencies.stepId, stepIds)),
+          db
+            .select()
+            .from(recipeStepIngredients)
+            .where(inArray(recipeStepIngredients.stepId, stepIds)),
+        ])
+      : [[], []]
 
   const stepNumById = new Map(stepRows.map((s) => [s.id, s.stepNumber]))
   const depsByStepId = new Map<number, number[]>()
@@ -454,6 +461,24 @@ export async function getRecipeById(
     const list = depsByStepId.get(dep.stepId) ?? []
     list.push(depNum)
     depsByStepId.set(dep.stepId, list)
+  }
+
+  const ingIndexById = new Map(ingredientRows.map((ing, idx) => [ing.id, idx]))
+  const ingsByStepId = new Map<
+    number,
+    Array<{ ingredientId: number; ingredientIndex: number; amount: number | null; note: string | null }>
+  >()
+  for (const link of stepIngRows) {
+    const idx = ingIndexById.get(link.ingredientId)
+    if (idx == null) continue
+    const list = ingsByStepId.get(link.stepId) ?? []
+    list.push({
+      ingredientId: link.ingredientId,
+      ingredientIndex: idx,
+      amount: link.amount != null ? Number(link.amount) : null,
+      note: link.note ?? null,
+    })
+    ingsByStepId.set(link.stepId, list)
   }
 
   const orig = forkedFromRows[0]
@@ -500,6 +525,9 @@ export async function getRecipeById(
       description: step.description,
       durationMin: step.durationMin,
       dependsOn: (depsByStepId.get(step.id) ?? []).sort((a, b) => a - b),
+      ingredients: (ingsByStepId.get(step.id) ?? []).sort(
+        (a, b) => a.ingredientIndex - b.ingredientIndex,
+      ),
     })),
     createdAt: hit.recipe.createdAt.toISOString(),
     updatedAt: hit.recipe.updatedAt.toISOString(),
@@ -599,19 +627,27 @@ async function insertChildren(
     await tx.insert(recipeTags).values(tagIds.map((tagId) => ({ recipeId, tagId })))
   }
 
+  let insertedIngredientIds: number[] = []
   if (ingredients.length > 0) {
-    await tx.insert(recipeIngredients).values(
-      ingredients.map((ing, idx) => ({
-        recipeId,
-        sortOrder: idx,
-        name: ing.name.trim(),
-        amount:
-          ing.unit === 'IZLES_SZERINT' || ing.amount == null ? null : String(ing.amount),
-        unit: ing.unit,
-        scalable: ing.unit === 'IZLES_SZERINT' ? false : ing.scalable,
-        note: ing.note?.trim() || null,
-      })),
-    )
+    const insertedIngs = await tx
+      .insert(recipeIngredients)
+      .values(
+        ingredients.map((ing, idx) => ({
+          recipeId,
+          sortOrder: idx,
+          name: ing.name.trim(),
+          amount:
+            ing.unit === 'IZLES_SZERINT' || ing.amount == null ? null : String(ing.amount),
+          unit: ing.unit,
+          scalable: ing.unit === 'IZLES_SZERINT' ? false : ing.scalable,
+          note: ing.note?.trim() || null,
+        })),
+      )
+      .returning({ id: recipeIngredients.id, sortOrder: recipeIngredients.sortOrder })
+
+    insertedIngredientIds = insertedIngs
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((r) => r.id)
   }
 
   if (steps.length > 0) {
@@ -631,15 +667,38 @@ async function insertChildren(
 
     const idByNumber = new Map(inserted.map((r) => [r.stepNumber, r.id]))
     const depRows: Array<{ stepId: number; dependsOnStepId: number }> = []
+    const stepIngLinkRows: Array<{
+      stepId: number
+      ingredientId: number
+      amount: string | null
+      note: string | null
+    }> = []
+
     for (const step of sortedSteps) {
       const targetId = idByNumber.get(step.stepNumber)!
       for (const depNum of [...new Set(step.dependsOn)]) {
         const depId = idByNumber.get(depNum)
         if (depId) depRows.push({ stepId: targetId, dependsOnStepId: depId })
       }
+
+      const seenIngIds = new Set<number>()
+      for (const ingRef of step.ingredients ?? []) {
+        const ingId = insertedIngredientIds[ingRef.ingredientIndex]
+        if (!ingId || seenIngIds.has(ingId)) continue
+        seenIngIds.add(ingId)
+        stepIngLinkRows.push({
+          stepId: targetId,
+          ingredientId: ingId,
+          amount: ingRef.amount != null ? String(ingRef.amount) : null,
+          note: ingRef.note?.trim() || null,
+        })
+      }
     }
     if (depRows.length > 0) {
       await tx.insert(recipeStepDependencies).values(depRows)
+    }
+    if (stepIngLinkRows.length > 0) {
+      await tx.insert(recipeStepIngredients).values(stepIngLinkRows)
     }
   }
 }
@@ -819,6 +878,11 @@ export async function forkRecipe(id: number, user: UserDto): Promise<RecipeDetai
           description: s.description,
           durationMin: s.durationMin,
           dependsOn: s.dependsOn,
+          ingredients: s.ingredients.map((i) => ({
+            ingredientIndex: i.ingredientIndex,
+            amount: i.amount,
+            note: i.note,
+          })),
         })),
       )
       return created.id

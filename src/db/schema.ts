@@ -171,6 +171,24 @@ export const recipeStepDependencies = pgTable(
   (t) => [primaryKey({ columns: [t.stepId, t.dependsOnStepId] })],
 )
 
+export const recipeStepIngredients = pgTable(
+  'recipe_step_ingredients',
+  {
+    stepId: bigint('step_id', { mode: 'number' })
+      .notNull()
+      .references(() => recipeSteps.id, { onDelete: 'cascade' }),
+    ingredientId: bigint('ingredient_id', { mode: 'number' })
+      .notNull()
+      .references(() => recipeIngredients.id, { onDelete: 'cascade' }),
+    amount: numeric('amount', { precision: 10, scale: 3 }),
+    note: varchar('note', { length: 120 }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.stepId, t.ingredientId] }),
+    index('idx_step_ingredients_ingredient').on(t.ingredientId),
+  ],
+)
+
 export const recipeStars = pgTable(
   'recipe_stars',
   {

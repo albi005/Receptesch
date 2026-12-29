@@ -1,4 +1,4 @@
-import { db, categories, tags, users, recipes, recipeTags, recipeIngredients, recipeSteps, recipeStepDependencies } from './index'
+import { db, categories, tags, users, recipes, recipeTags, recipeIngredients, recipeSteps, recipeStepDependencies, recipeStepIngredients } from './index'
 
 const INITIAL_CATEGORIES = [
   { name: 'Leves', slug: 'leves' },
@@ -79,13 +79,18 @@ export async function seedDevSampleData() {
     await db.insert(recipeTags).values(carbonaraTags.map((tagId) => ({ recipeId: carbonara.id, tagId }))).onConflictDoNothing()
   }
 
-  await db.insert(recipeIngredients).values([
-    { recipeId: carbonara.id, sortOrder: 0, name: 'Spagetti tészta', amount: '200', unit: 'G', scalable: true },
-    { recipeId: carbonara.id, sortOrder: 1, name: 'Bacon vagy guanciale', amount: '120', unit: 'G', scalable: true },
-    { recipeId: carbonara.id, sortOrder: 2, name: 'Tojássárgája', amount: '3', unit: 'DB', scalable: true },
-    { recipeId: carbonara.id, sortOrder: 3, name: 'Reszelt parmezán / pecorino', amount: '60', unit: 'G', scalable: true },
-    { recipeId: carbonara.id, sortOrder: 4, name: 'Frissen őrölt fekete bors', amount: null, unit: 'IZLES_SZERINT', scalable: false },
-  ])
+  const insertedIngs = await db
+    .insert(recipeIngredients)
+    .values([
+      { recipeId: carbonara.id, sortOrder: 0, name: 'Spagetti tészta', amount: '200', unit: 'G', scalable: true },
+      { recipeId: carbonara.id, sortOrder: 1, name: 'Bacon vagy guanciale', amount: '120', unit: 'G', scalable: true },
+      { recipeId: carbonara.id, sortOrder: 2, name: 'Tojássárgája', amount: '3', unit: 'DB', scalable: true },
+      { recipeId: carbonara.id, sortOrder: 3, name: 'Reszelt parmezán / pecorino', amount: '60', unit: 'G', scalable: true },
+      { recipeId: carbonara.id, sortOrder: 4, name: 'Frissen őrölt fekete bors', amount: null, unit: 'IZLES_SZERINT', scalable: false },
+    ])
+    .returning()
+
+  const ingByOrder = new Map(insertedIngs.map((i) => [i.sortOrder, i.id]))
 
   const insertedSteps = await db
     .insert(recipeSteps)
@@ -98,11 +103,23 @@ export async function seedDevSampleData() {
     .returning()
 
   const stepByNum = new Map(insertedSteps.map((s) => [s.stepNumber, s.id]))
+  const s1 = stepByNum.get(1)!
+  const s2 = stepByNum.get(2)!
+  const s3 = stepByNum.get(3)!
   const s4 = stepByNum.get(4)!
   await db.insert(recipeStepDependencies).values([
-    { stepId: s4, dependsOnStepId: stepByNum.get(1)! },
-    { stepId: s4, dependsOnStepId: stepByNum.get(2)! },
-    { stepId: s4, dependsOnStepId: stepByNum.get(3)! },
+    { stepId: s4, dependsOnStepId: s1 },
+    { stepId: s4, dependsOnStepId: s2 },
+    { stepId: s4, dependsOnStepId: s3 },
+  ])
+  await db.insert(recipeStepIngredients).values([
+    { stepId: s1, ingredientId: ingByOrder.get(0)! },
+    { stepId: s2, ingredientId: ingByOrder.get(1)! },
+    { stepId: s3, ingredientId: ingByOrder.get(2)! },
+    { stepId: s3, ingredientId: ingByOrder.get(3)! },
+    { stepId: s3, ingredientId: ingByOrder.get(4)! },
+    { stepId: s4, ingredientId: ingByOrder.get(0)! },
+    { stepId: s4, ingredientId: ingByOrder.get(1)! },
   ])
 
   const [palacsinta] = await db

@@ -100,3 +100,31 @@ export function scaleIngredients(
 ): ScaledIngredient[] {
   return ingredients.map((ing) => scaleIngredient(ing, baseServings, targetServings))
 }
+
+/**
+ * Formats the scaled quantity label for an ingredient (or an optional partial
+ * per-step override amount) at `targetServings`.
+ */
+export function formatScaledStepIngredientAmount(
+  ingredient: ScaledIngredient,
+  overrideBaseAmount: number | null,
+  baseServings: number,
+  targetServings: number,
+): string {
+  if (overrideBaseAmount == null) {
+    return ingredient.formattedAmount
+      ? `${ingredient.formattedAmount} ${ingredient.unitLabel}`
+      : ingredient.unitLabel
+  }
+
+  const safeBase = Math.max(1, baseServings)
+  const safeTarget = Math.max(1, targetServings)
+  if (!ingredient.scalable || ingredient.unit === 'IZLES_SZERINT') {
+    return `${formatNumberHu(overrideBaseAmount)} ${ingredient.unitLabel}`
+  }
+
+  const raw = overrideBaseAmount * (safeTarget / safeBase)
+  const converted = convertMetricUnit(raw, ingredient.unit)
+  const rounded = roundSmart(converted.amount, converted.unit)
+  return `${formatNumberHu(rounded)} ${UNIT_LABELS[converted.unit]}`
+}

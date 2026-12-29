@@ -67,12 +67,21 @@ export interface RecipeIngredientDto {
   note: string | null
 }
 
+export interface StepIngredientRef {
+  ingredientId: number
+  ingredientIndex: number
+  /** Optional partial amount used in this step (at baseServings); null means the full ingredient amount. */
+  amount: number | null
+  note: string | null
+}
+
 export interface RecipeStepDto {
   stepNumber: number
   title: string
   description: string
   durationMin: number
   dependsOn: number[]
+  ingredients: StepIngredientRef[]
 }
 
 export interface RecipeSummaryDto {

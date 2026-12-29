@@ -39,12 +39,21 @@ export const recipeIngredientInputSchema = z
     }
   })
 
+export const stepIngredientInputSchema = z.object({
+  ingredientIndex: z.number().int().min(0),
+  amount: z.number().positive('A mennyiség pozitív szám legyen.').nullable().optional(),
+  note: z.string().trim().max(120).nullable().optional(),
+})
+
+export type StepIngredientInput = z.infer<typeof stepIngredientInputSchema>
+
 export const recipeStepInputSchema = z.object({
   stepNumber: z.number().int().min(1, 'A lépés sorszáma legalább 1 legyen.'),
   title: z.string().trim().min(1, 'A lépés címe kötelező.').max(80),
   description: z.string().trim().max(1000).default(''),
   durationMin: z.number().int().min(0).max(1440).default(0),
   dependsOn: z.array(z.number().int().min(1)).default([]),
+  ingredients: z.array(stepIngredientInputSchema).default([]),
 })
 
 export const recipeCreateUpdateSchema = z.object({
