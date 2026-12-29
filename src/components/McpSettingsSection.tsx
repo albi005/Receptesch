@@ -1,5 +1,5 @@
-import { Bot, Check, Copy, KeyRound, Plus, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Bot, Check, ChevronDown, Copy, RefreshCw, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { formatDateHu } from '~/lib/labels'
 import type { CreatedMcpTokenDto, McpTokenDto } from '~/lib/types'
 import { createMcpTokenFn, revokeMcpTokenFn } from '~/server/auth.functions'
@@ -8,13 +8,58 @@ interface McpSettingsSectionProps {
   initialTokens: McpTokenDto[]
 }
 
+function buildAutoTokenName(): string {
+  const now = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `AI Agent (${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())})`
+}
+
+function buildEnglishAgentPrompt(mcpEndpoint: string, token: string): string {
+  const jsonConfig = JSON.stringify(
+    {
+      mcpServers: {
+        receptesch: {
+          type: 'http',
+          url: mcpEndpoint,
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      },
+    },
+    null,
+    2,
+  )
+
+  return [
+    'Add the Receptesch remote MCP server to my agent/environment so you can search, read, and save recipes to my account.',
+    '',
+    `Server name: receptesch`,
+    `Transport: Streamable HTTP (type: "http")`,
+    `URL: ${mcpEndpoint}`,
+    `Header: Authorization: Bearer ${token}`,
+    '',
+    'JSON config (Cursor, Claude Desktop, VS Code, T3 Code, etc.):',
+    '```json',
+    jsonConfig,
+    '```',
+    '',
+    'Or via Claude Code CLI:',
+    '```bash',
+    `claude mcp add --transport http receptesch "${mcpEndpoint}" --header "Authorization: Bearer ${token}"`,
+    '```',
+    '',
+    'After adding it, verify the connection by calling `list_categories_and_tags`. When I ask you to add a recipe from a URL or notes, call `list_categories_and_tags` first to choose valid category/tag IDs and units, then call `create_recipe` (include `imageUrl` when a cover image is available).',
+  ].join('\n')
+}
+
 export function McpSettingsSection({ initialTokens }: McpSettingsSectionProps) {
   const [tokens, setTokens] = useState<McpTokenDto[]>(initialTokens)
-  const [tokenName, setTokenName] = useState('')
-  const [creating, setCreating] = useState(false)
-  const [createdToken, setCreatedToken] = useState<CreatedMcpTokenDto | null>(null)
+  const [activeToken, setActiveToken] = useState<CreatedMcpTokenDto | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const [showPreview, setShowPreview] = useState(false)
   const [origin, setOrigin] = useState('https://receptesch.kir-dev.hu')
 
   useEffect(() => {
@@ -22,81 +67,63 @@ export function McpSettingsSection({ initialTokens }: McpSettingsSectionProps) {
   }, [])
 
   const mcpEndpoint = `${origin}/mcp`
-  const tokenPlaceholder = createdToken?.token ?? 'rcp_IDE_MASOLD_A_TOKENED'
-
-  const mcpJsonConfig = useMemo(
-    () =>
-      JSON.stringify(
-        {
-          mcpServers: {
-            receptesch: {
-              type: 'http',
-              url: mcpEndpoint,
-              headers: {
-                Authorization: `Bearer ${tokenPlaceholder}`,
-              },
-            },
-          },
-        },
-        null,
-        2,
-      ),
-    [mcpEndpoint, tokenPlaceholder],
+  const promptText = useMemo(
+    () => buildEnglishAgentPrompt(mcpEndpoint, activeToken?.token ?? '<YOUR_RECEPTESCH_TOKEN>'),
+    [mcpEndpoint, activeToken],
   )
 
-  const agentPrompt = useMemo(
-    () =>
-      `Add hozzá a Receptesch MCP szervert a következő beállításokkal:\n` +
-      `- Típus: Streamable HTTP (remote MCP)\n` +
-      `- URL: ${mcpEndpoint}\n` +
-      `- Header: Authorization: Bearer ${tokenPlaceholder}\n\n` +
-      `Ezután használd a list_categories_and_tags és create_recipe eszközöket, amikor receptet kérek hozzáadni egy URL-ből vagy leírásból.`,
-    [mcpEndpoint, tokenPlaceholder],
-  )
-
-  const copyText = async (key: string, text: string) => {
+  const copyToClipboard = async (text: string): Promise<boolean> => {
     try {
       await navigator.clipboard.writeText(text)
-      setCopiedKey(key)
-      window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 2000)
+      return true
     } catch {
-      // Ignore clipboard permission errors
+      return false
     }
   }
 
-  const handleCreate = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!tokenName.trim()) return
+  const mintAndCopy = async (forceNew: boolean) => {
     setError(null)
-    setCreating(true)
+    setBusy(true)
     try {
-      const created = await createMcpTokenFn({ data: { name: tokenName.trim() } })
-      setCreatedToken(created)
-      setTokens((prev) => [
-        {
-          id: created.id,
-          name: created.name,
-          tokenPrefix: created.tokenPrefix,
-          lastUsedAt: created.lastUsedAt,
-          createdAt: created.createdAt,
-        },
-        ...prev,
-      ])
-      setTokenName('')
+      let tokenObj = forceNew ? null : activeToken
+      if (!tokenObj) {
+        const created = await createMcpTokenFn({ data: { name: buildAutoTokenName() } })
+        tokenObj = created
+        setActiveToken(created)
+        setTokens((prev) => [
+          {
+            id: created.id,
+            name: created.name,
+            tokenPrefix: created.tokenPrefix,
+            lastUsedAt: created.lastUsedAt,
+            createdAt: created.createdAt,
+          },
+          ...prev,
+        ])
+      }
+
+      const fullPrompt = buildEnglishAgentPrompt(mcpEndpoint, tokenObj.token)
+      const ok = await copyToClipboard(fullPrompt)
+      if (ok) {
+        setCopied(true)
+        window.setTimeout(() => setCopied(false), 2600)
+      } else {
+        setShowPreview(true)
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Nem sikerült létrehozni a tokent.')
+      setError(err instanceof Error ? err.message : 'Nem sikerült létrehozni az MCP tokent.')
     } finally {
-      setCreating(false)
+      setBusy(false)
     }
   }
 
   const handleRevoke = async (token: McpTokenDto) => {
-    if (!window.confirm(`Biztosan visszavonod a(z) "${token.name}" MCP tokent?`)) return
+    if (!window.confirm(`Biztosan visszavonod a(z) "${token.name}" tokent?`)) return
     setError(null)
     try {
       await revokeMcpTokenFn({ data: { id: token.id } })
       setTokens((prev) => prev.filter((t) => t.id !== token.id))
-      if (createdToken?.id === token.id) setCreatedToken(null)
+      if (activeToken?.id === token.id) setActiveToken(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Nem sikerült visszavonni a tokent.')
     }
@@ -109,117 +136,93 @@ export function McpSettingsSection({ initialTokens }: McpSettingsSectionProps) {
           <Bot size={20} />
         </div>
         <div>
-          <h2 className="section-title">MCP integráció (AI ügynökök)</h2>
+          <h2 className="section-title">AI ügynök (MCP)</h2>
           <p className="muted-sm">
-            Hozz létre hozzáférési tokent, amivel az AI ügynököd közvetlenül kereshet, olvashat és új
-            recepteket adhat hozzá a Receptesch fiókodhoz (pl. egy weboldal URL-je alapján).
+            Egy kattintással létrehoz egy tokent és vágólapra másolja az angol beállítási promptot,
+            amit elég beillesztened az AI ügynöködnek (Claude, Cursor, Codex, T3 Code stb.).
           </p>
         </div>
       </div>
 
       {error && <div className="alert alert-error">{error}</div>}
 
-      <form className="inline-add-form" onSubmit={(e) => void handleCreate(e)}>
-        <input
-          type="text"
-          required
-          minLength={2}
-          maxLength={64}
-          value={tokenName}
-          onChange={(e) => setTokenName(e.target.value)}
-          placeholder="Új token neve (pl. Claude Desktop, T3 Code, Cursor)..."
-        />
-        <button type="submit" className="btn btn-primary btn-sm" disabled={creating}>
-          <Plus size={15} /> {creating ? 'Létrehozás...' : 'Token létrehozása'}
+      <div className="mcp-primary-row">
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() => void mintAndCopy(false)}
+        >
+          {copied ? (
+            <>
+              <Check size={16} /> Prompt másolva — illeszd be az ügynöködnek!
+            </>
+          ) : busy ? (
+            'Token létrehozása...'
+          ) : (
+            <>
+              <Copy size={16} /> MCP beállítási prompt másolása
+            </>
+          )}
         </button>
-      </form>
 
-      {createdToken && (
-        <div className="mcp-new-token-box">
-          <div className="mcp-new-token-head">
-            <strong>
-              <KeyRound size={14} /> Új token létrehozva ({createdToken.name})
-            </strong>
-            <span className="muted-sm">Csak most látható — másold el biztos helyre!</span>
-          </div>
-          <div className="mcp-token-copy-row">
-            <code>{createdToken.token}</code>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => void copyText('token', createdToken.token)}
-            >
-              {copiedKey === 'token' ? <Check size={14} /> : <Copy size={14} />}{' '}
-              {copiedKey === 'token' ? 'Másolva!' : 'Másolás'}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {tokens.length > 0 ? (
-        <div className="taxonomy-list">
-          {tokens.map((t) => (
-            <div key={t.id} className="taxonomy-item">
-              <div className="taxonomy-row">
-                <div>
-                  <strong>{t.name}</strong>{' '}
-                  <code className="badge-subtle">{t.tokenPrefix}…</code>
-                  <div className="muted-sm" style={{ marginTop: 2 }}>
-                    Létrehozva: {formatDateHu(t.createdAt)}
-                    {t.lastUsedAt ? ` · Utoljára használva: ${formatDateHu(t.lastUsedAt)}` : ' · Még nem használt'}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-danger btn-sm"
-                  onClick={() => void handleRevoke(t)}
-                >
-                  <Trash2 size={13} /> Visszavonás
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className="muted-sm">Még nincs létrehozott MCP tokened.</p>
-      )}
-
-      <div className="mcp-instructions-box">
-        <div className="card-header-row" style={{ marginBottom: 8 }}>
-          <div>
-            <h3 className="section-subtitle">Ügynöknek küldhető beállítási útmutató</h3>
-            <p className="muted-sm">
-              Másold be az alábbi szöveget az AI ügynöködnek, vagy add hozzá a JSON konfigurációt.
-            </p>
-          </div>
+        {activeToken && (
           <button
             type="button"
-            className="btn btn-outline btn-sm"
-            onClick={() => void copyText('prompt', agentPrompt)}
+            className="btn btn-ghost btn-sm"
+            disabled={busy}
+            onClick={() => void mintAndCopy(true)}
+            title="Új külön token generálása egy másik ügynökhöz"
           >
-            {copiedKey === 'prompt' ? <Check size={14} /> : <Copy size={14} />}{' '}
-            {copiedKey === 'prompt' ? 'Másolva!' : 'Utasítás másolása'}
+            <RefreshCw size={14} /> Új token másik ügynökhöz
           </button>
-        </div>
-        <pre className="generated-code-block">
-          <code>{agentPrompt}</code>
-        </pre>
-
-        <div className="card-header-row" style={{ marginTop: 12, marginBottom: 8 }}>
-          <h3 className="section-subtitle">MCP JSON konfiguráció (Claude / Cursor / MCP kliensek)</h3>
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            onClick={() => void copyText('json', mcpJsonConfig)}
-          >
-            {copiedKey === 'json' ? <Check size={14} /> : <Copy size={14} />}{' '}
-            {copiedKey === 'json' ? 'Másolva!' : 'JSON másolása'}
-          </button>
-        </div>
-        <pre className="generated-code-block">
-          <code>{mcpJsonConfig}</code>
-        </pre>
+        )}
       </div>
+
+      <details
+        className="mcp-preview-details"
+        open={showPreview}
+        onToggle={(e) => setShowPreview(e.currentTarget.open)}
+      >
+        <summary className="mcp-preview-summary">
+          <ChevronDown size={14} /> Prompt előnézete
+          {!activeToken && ' (kattints a fenti gombra a valós token beillesztéséhez)'}
+        </summary>
+        <pre className="generated-code-block" style={{ marginTop: 8 }}>
+          <code>{promptText}</code>
+        </pre>
+      </details>
+
+      {tokens.length > 0 && (
+        <div className="mcp-token-list-wrap">
+          <h3 className="section-subtitle">Aktív hozzáférési tokenek ({tokens.length})</h3>
+          <div className="taxonomy-list">
+            {tokens.map((t) => (
+              <div key={t.id} className="taxonomy-item">
+                <div className="taxonomy-row">
+                  <div>
+                    <strong>{t.name}</strong>{' '}
+                    <code className="badge-subtle">{t.tokenPrefix}…</code>
+                    <div className="muted-sm" style={{ marginTop: 2 }}>
+                      Létrehozva: {formatDateHu(t.createdAt)}
+                      {t.lastUsedAt
+                        ? ` · Utoljára használva: ${formatDateHu(t.lastUsedAt)}`
+                        : ' · Még nem használt'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    onClick={() => void handleRevoke(t)}
+                  >
+                    <Trash2 size={13} /> Visszavonás
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </section>
   )
 }
