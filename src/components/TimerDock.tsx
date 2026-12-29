@@ -29,6 +29,8 @@ const STATUS_LABELS: Record<Timer['status'], string> = {
   done: 'Lejárt',
 }
 
+const QUICK_PRESETS_MIN = [1, 3, 5, 10, 15]
+
 function TimerCard({ timer }: { timer: Timer }) {
   const { pauseTimer, resumeTimer, resetTimer, addMinutes, removeTimer } = useTimers()
   const isDone = timer.status === 'done'
@@ -44,7 +46,7 @@ function TimerCard({ timer }: { timer: Timer }) {
           <div className="timer-card-label-row">
             <h3 className="timer-card-label">{timer.label}</h3>
             <span className={`timer-card-status timer-card-status-${timer.status}`}>
-              {isDone && <CheckCircle2 size={12} aria-hidden="true" />}
+              {isDone && <CheckCircle2 size={11} aria-hidden="true" />}
               {STATUS_LABELS[timer.status]}
             </span>
           </div>
@@ -55,8 +57,10 @@ function TimerCard({ timer }: { timer: Timer }) {
               className="timer-card-recipe-link"
             >
               <BookOpen size={13} aria-hidden="true" />
-              <span>{timer.recipeTitle ?? 'Recept'}</span>
-              {timer.stepNumber != null && <span>· {timer.stepNumber}. lépés</span>}
+              <span className="timer-card-recipe-title">{timer.recipeTitle ?? 'Recept'}</span>
+              {timer.stepNumber != null && (
+                <span className="timer-card-recipe-step">· {timer.stepNumber}. lépés</span>
+              )}
             </Link>
           )}
         </div>
@@ -83,7 +87,7 @@ function TimerCard({ timer }: { timer: Timer }) {
             aria-label={`${timer.label} szüneteltetése`}
             title="Szüneteltetés"
           >
-            <Pause size={15} aria-hidden="true" />
+            <Pause size={14} aria-hidden="true" />
           </button>
         )}
         {timer.status === 'paused' && (
@@ -94,7 +98,7 @@ function TimerCard({ timer }: { timer: Timer }) {
             aria-label={`${timer.label} folytatása`}
             title="Folytatás"
           >
-            <Play size={15} aria-hidden="true" />
+            <Play size={14} aria-hidden="true" />
           </button>
         )}
         <button
@@ -113,7 +117,7 @@ function TimerCard({ timer }: { timer: Timer }) {
           aria-label={`${timer.label} újraindítása`}
           title="Újraindítás"
         >
-          <RotateCcw size={15} aria-hidden="true" />
+          <RotateCcw size={14} aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -122,7 +126,7 @@ function TimerCard({ timer }: { timer: Timer }) {
           aria-label={`${timer.label} eltávolítása`}
           title="Eltávolítás"
         >
-          <X size={15} aria-hidden="true" />
+          <X size={14} aria-hidden="true" />
         </button>
       </div>
     </article>
@@ -140,7 +144,7 @@ export function TimerDock() {
 
   const [expanded, setExpanded] = useState(false)
   const [quickLabel, setQuickLabel] = useState('')
-  const [quickMinutes, setQuickMinutes] = useState('')
+  const [quickMinutes, setQuickMinutes] = useState('5')
 
   const sortedTimers = useMemo(
     () =>
@@ -170,17 +174,20 @@ export function TimerDock() {
 
   if (timers.length === 0) return null
 
-  const handleQuickAdd = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const minutes = Number(quickMinutes.replace(',', '.'))
+  const startQuick = (minutes: number) => {
     if (!Number.isFinite(minutes) || minutes <= 0) return
     const durationSec = Math.max(1, Math.round(minutes * 60))
     const trimmedLabel = quickLabel.trim()
     const label = trimmedLabel || `Gyors időzítő (${minutes} perc)`
     startTimer({ label, durationSec })
     setQuickLabel('')
-    setQuickMinutes('')
     setExpanded(true)
+  }
+
+  const handleQuickAdd = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const minutes = Number(quickMinutes.replace(',', '.'))
+    startQuick(minutes)
   }
 
   const showToolbar = notificationPermission === 'default' || doneCount > 0
@@ -260,31 +267,49 @@ export function TimerDock() {
           </div>
 
           <form className="timer-quick-add" onSubmit={handleQuickAdd}>
-            <div className="timer-quick-add-title">
-              <Plus size={14} aria-hidden="true" />
-              Gyors időzítő
+            <div className="timer-quick-add-head">
+              <span className="timer-quick-add-title">
+                <Plus size={14} aria-hidden="true" />
+                Gyors időzítő
+              </span>
+              <div className="timer-preset-row" aria-label="Gyors időtartamok">
+                {QUICK_PRESETS_MIN.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`timer-preset-chip ${Number(quickMinutes) === m ? 'active' : ''}`}
+                    onClick={() => setQuickMinutes(String(m))}
+                  >
+                    {m}p
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="timer-quick-add-row">
               <input
                 type="text"
                 className="timer-quick-add-label"
-                placeholder="Megnevezés"
+                placeholder="Megnevezés (opcionális)"
                 aria-label="Időzítő megnevezése"
                 value={quickLabel}
                 onChange={(event) => setQuickLabel(event.target.value)}
                 maxLength={80}
               />
-              <input
-                type="number"
-                className="timer-quick-add-minutes"
-                placeholder="Perc"
-                aria-label="Időtartam percben"
-                min={0.1}
-                step={0.5}
-                value={quickMinutes}
-                onChange={(event) => setQuickMinutes(event.target.value)}
-                required
-              />
+              <div className="timer-minutes-field">
+                <input
+                  type="number"
+                  className="timer-quick-add-minutes"
+                  placeholder="5"
+                  aria-label="Időtartam percben"
+                  min={1}
+                  max={1440}
+                  step={1}
+                  value={quickMinutes}
+                  onChange={(event) => setQuickMinutes(event.target.value)}
+                  required
+                />
+                <span className="timer-minutes-unit">perc</span>
+              </div>
               <button type="submit" className="timer-quick-add-submit">
                 <TimerIcon size={14} aria-hidden="true" />
                 Indítás

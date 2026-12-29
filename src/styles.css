@@ -2322,15 +2322,20 @@ textarea {
 }
 
 .timer-card-label {
+  margin: 0;
   font-weight: 600;
-  font-size: 0.86rem;
+  font-size: 0.88rem;
+  line-height: 1.3;
   color: var(--text);
 }
 
 .timer-card-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 0.7rem;
   font-weight: 600;
-  padding: 1px 6px;
+  padding: 1px 7px;
   border-radius: 999px;
   background: var(--surface);
   color: var(--text-muted);
@@ -2352,10 +2357,24 @@ textarea {
 }
 
 .timer-card-recipe-link {
-  display: inline-block;
-  margin-top: 2px;
-  font-size: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: 0.76rem;
   color: var(--text-muted);
+  max-width: 100%;
+}
+
+.timer-card-recipe-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timer-card-recipe-step {
+  white-space: nowrap;
+  color: var(--text-subtle);
 }
 
 .timer-card-countdown {
@@ -2429,49 +2448,118 @@ textarea {
   border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+}
+
+.timer-quick-add-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .timer-quick-add-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 0.78rem;
   font-weight: 600;
   color: var(--text-muted);
 }
 
+.timer-preset-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.timer-preset-chip {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.timer-preset-chip:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-hover);
+}
+
+.timer-preset-chip.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-hover);
+}
+
 .timer-quick-add-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 6px;
+  align-items: stretch;
 }
 
 .timer-quick-add-label {
-  flex: 1;
   min-width: 0;
-  padding: 6px 8px;
-  border-radius: 6px;
+  padding: 7px 9px;
+  border-radius: 7px;
   border: 1px solid var(--border);
+  background: var(--surface);
   font-size: 0.82rem;
 }
 
-.timer-quick-add-minutes {
-  width: 68px;
-  padding: 6px 8px;
-  border-radius: 6px;
+.timer-minutes-field {
+  display: inline-flex;
+  align-items: center;
   border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  padding-right: 8px;
+}
+
+.timer-minutes-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.14);
+}
+
+.timer-quick-add-minutes {
+  width: 52px;
+  padding: 7px 4px 7px 8px;
+  border: none;
+  background: transparent;
   font-size: 0.82rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.timer-minutes-unit {
+  font-size: 0.74rem;
+  color: var(--text-subtle);
+  user-select: none;
 }
 
 .timer-quick-add-submit {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 6px 10px;
-  border-radius: 6px;
+  gap: 5px;
+  padding: 7px 11px;
+  border-radius: 7px;
   border: none;
   background: var(--accent);
   color: #ffffff;
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
+}
+
+.timer-quick-add-submit:hover {
+  background: var(--accent-hover);
 }
 
 @media (max-width: 640px) {
