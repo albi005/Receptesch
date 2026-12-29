@@ -17,6 +17,7 @@ import {
 import {
   createRecipe,
   deleteRecipe,
+  forkRecipe,
   getRecipeById,
   searchRecipes,
   setRecipePrivacy,
@@ -216,6 +217,69 @@ describe('MCP tokens and Streamable HTTP server', () => {
     await deleteRecipe(mcpRecipeId, alice)
     await revokeMcpTokenForUser(alice.id, created.id)
     expect(await verifyMcpBearerToken(`Bearer ${created.token}`)).toBeNull()
+  })
+})
+
+describe('Step-ingredient bidirectional links & partial amounts', () => {
+  test('persists step-ingredient links with partial amounts/notes and preserves them on fork', async () => {
+    const recipe = await createRecipe(
+      {
+        title: 'Sütés kettéosztott vajjal',
+        description: 'Teszt részmennyiséges lépés-hozzávaló linkekre',
+        baseServings: 4,
+        prepTimeMin: 10,
+        cookTimeMin: 20,
+        difficulty: 'MEDIUM',
+        isPrivate: false,
+        categoryId,
+        tagIds: [],
+        ingredients: [
+          { name: 'Vaj', amount: 200, unit: 'G', scalable: true },
+          { name: 'Liszt', amount: 300, unit: 'G', scalable: true },
+        ],
+        steps: [
+          {
+            stepNumber: 1,
+            title: 'Tészta összeállítása',
+            description: 'Morzsold el a vaj felét a liszttel.',
+            durationMin: 5,
+            dependsOn: [],
+            ingredients: [
+              { ingredientIndex: 0, amount: 100, note: 'fele' },
+              { ingredientIndex: 1 },
+            ],
+          },
+          {
+            stepNumber: 2,
+            title: 'Krém keverése',
+            description: 'A maradék vajat keverd habosra.',
+            durationMin: 5,
+            dependsOn: [1],
+            ingredients: [{ ingredientIndex: 0, amount: 100, note: 'maradék' }],
+          },
+        ],
+      },
+      alice,
+    )
+    createdRecipeIds.push(recipe.id)
+
+    expect(recipe.steps[0].ingredients).toHaveLength(2)
+    expect(recipe.steps[0].ingredients[0].ingredientId).toBe(recipe.ingredients[0].id)
+    expect(recipe.steps[0].ingredients[0].amount).toBe(100)
+    expect(recipe.steps[0].ingredients[0].note).toBe('fele')
+    expect(recipe.steps[0].ingredients[1].amount).toBeNull()
+    expect(recipe.steps[1].ingredients).toHaveLength(1)
+    expect(recipe.steps[1].ingredients[0].note).toBe('maradék')
+
+    const forked = await forkRecipe(recipe.id, bob)
+    createdRecipeIds.push(forked.id)
+    expect(forked.steps[0].ingredients).toHaveLength(2)
+    expect(forked.steps[0].ingredients[0].ingredientId).toBe(forked.ingredients[0].id)
+    expect(forked.steps[0].ingredients[0].amount).toBe(100)
+    expect(forked.steps[0].ingredients[0].note).toBe('fele')
+
+    await deleteRecipe(forked.id, bob)
+    await deleteRecipe(recipe.id, alice)
   })
 })
 

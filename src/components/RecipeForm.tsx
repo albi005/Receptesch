@@ -1,7 +1,7 @@
 import { ArrowLeft, Globe, Lock, Save } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { stepsToMermaid, type DagStepLike, type DiagramDirection } from '~/lib/dag'
+import { stepsToMermaid, type DiagramDirection } from '~/lib/dag'
 import { DIFFICULTY_LABELS } from '~/lib/labels'
 import type { RecipeCreateUpdateInput } from '~/lib/schemas'
 import type { CategoryDto, Difficulty, RecipeDetailDto, TagDto } from '~/lib/types'
@@ -14,12 +14,68 @@ import {
   type IngredientDraft,
 } from './IngredientEditorPanel'
 import { MermaidRenderer } from './MermaidRenderer'
-import { StepEditorPanel } from './StepEditorPanel'
+import { StepEditorPanel, type StepDraft } from './StepEditorPanel'
 
 interface RecipeFormProps {
   categories: CategoryDto[]
   tags: TagDto[]
   existingRecipe?: RecipeDetailDto
+}
+
+function buildInitialDrafts(existingRecipe?: RecipeDetailDto): {
+  ingredients: IngredientDraft[]
+  steps: StepDraft[]
+} {
+  if (!existingRecipe || existingRecipe.ingredients.length === 0) {
+    return {
+      ingredients: [createEmptyIngredient()],
+      steps:
+        existingRecipe?.steps.map((s) => ({
+          stepNumber: s.stepNumber,
+          title: s.title,
+          description: s.description,
+          durationMin: s.durationMin,
+          dependsOn: [...s.dependsOn],
+          ingredients: [],
+        })) ?? [],
+    }
+  }
+
+  const ingredients: IngredientDraft[] = existingRecipe.ingredients.map((ing) => ({
+    key: createIngredientKey(),
+    name: ing.name,
+    amount: ing.amount != null ? String(ing.amount) : '',
+    unit: ing.unit,
+    scalable: ing.scalable,
+    note: ing.note ?? '',
+  }))
+
+  const keyByIngredientId = new Map<number, number>()
+  existingRecipe.ingredients.forEach((ing, idx) => {
+    keyByIngredientId.set(ing.id, ingredients[idx].key)
+  })
+
+  const steps: StepDraft[] = existingRecipe.steps.map((s) => ({
+    stepNumber: s.stepNumber,
+    title: s.title,
+    description: s.description,
+    durationMin: s.durationMin,
+    dependsOn: [...s.dependsOn],
+    ingredients: (s.ingredients ?? [])
+      .map((ref) => {
+        const key =
+          keyByIngredientId.get(ref.ingredientId) ?? ingredients[ref.ingredientIndex]?.key
+        if (key == null) return null
+        return {
+          ingredientKey: key,
+          amount: ref.amount != null ? String(ref.amount) : '',
+          note: ref.note ?? '',
+        }
+      })
+      .filter((x): x is NonNullable<typeof x> => x != null),
+  }))
+
+  return { ingredients, steps }
 }
 
 export function RecipeForm({ categories, tags, existingRecipe }: RecipeFormProps) {
@@ -43,27 +99,10 @@ export function RecipeForm({ categories, tags, existingRecipe }: RecipeFormProps
   const [selectedTagIds, setSelectedTagIds] = useState<number[]>(
     existingRecipe?.tags.map((t) => t.id) ?? [],
   )
-  const [ingredients, setIngredients] = useState<IngredientDraft[]>(() =>
-    existingRecipe && existingRecipe.ingredients.length > 0
-      ? existingRecipe.ingredients.map((ing) => ({
-          key: createIngredientKey(),
-          name: ing.name,
-          amount: ing.amount != null ? String(ing.amount) : '',
-          unit: ing.unit,
-          scalable: ing.scalable,
-          note: ing.note ?? '',
-        }))
-      : [createEmptyIngredient()],
-  )
-  const [steps, setSteps] = useState<DagStepLike[]>(
-    existingRecipe?.steps.map((s) => ({
-      stepNumber: s.stepNumber,
-      title: s.title,
-      description: s.description,
-      durationMin: s.durationMin,
-      dependsOn: [...s.dependsOn],
-    })) ?? [],
-  )
+
+  const initialDrafts = useMemo(() => buildInitialDrafts(existingRecipe), [existingRecipe])
+  const [ingredients, setIngredients] = useState<IngredientDraft[]>(() => initialDrafts.ingredients)
+  const [steps, setSteps] = useState<StepDraft[]>(() => initialDrafts.steps)
   const [direction, setDirection] = useState<DiagramDirection>('TD')
 
   const [existingImageUrl, setExistingImageUrl] = useState<string | null>(
@@ -80,6 +119,17 @@ export function RecipeForm({ categories, tags, existingRecipe }: RecipeFormProps
   }, [newImagePreview])
 
   const mermaidCode = useMemo(() => stepsToMermaid(steps, { direction }), [steps, direction])
+
+  const handleIngredientsChange = (nextIngredients: IngredientDraft[]) => {
+    const validKeys = new Set(nextIngredients.map((i) => i.key))
+    setIngredients(nextIngredients)
+    setSteps((prev) =>
+      prev.map((s) => ({
+        ...s,
+        ingredients: s.ingredients.filter((si) => validKeys.has(si.ingredientKey)),
+      })),
+    )
+  }
 
   const toggleTag = (tagId: number) => {
     setSelectedTagIds((prev) =>
@@ -112,6 +162,9 @@ export function RecipeForm({ categories, tags, existingRecipe }: RecipeFormProps
       return
     }
 
+    const indexByKey = new Map<number, number>()
+    cleanedIngredients.forEach((ing, idx) => indexByKey.set(ing.key, idx))
+
     const payload: RecipeCreateUpdateInput = {
       title: title.trim(),
       description: description.trim(),
@@ -138,6 +191,19 @@ export function RecipeForm({ categories, tags, existingRecipe }: RecipeFormProps
         description: s.description.trim(),
         durationMin: s.durationMin,
         dependsOn: s.dependsOn,
+        ingredients: s.ingredients
+          .map((si) => {
+            const idx = indexByKey.get(si.ingredientKey)
+            if (idx == null) return null
+            const rawAmt = si.amount.trim()
+            const parsedAmt = rawAmt ? Number(rawAmt.replace(',', '.')) : null
+            return {
+              ingredientIndex: idx,
+              amount: parsedAmt != null && Number.isFinite(parsedAmt) && parsedAmt > 0 ? parsedAmt : null,
+              note: si.note.trim() || null,
+            }
+          })
+          .filter((x): x is NonNullable<typeof x> => x != null),
       })),
     }
 
@@ -148,7 +214,6 @@ export function RecipeForm({ categories, tags, existingRecipe }: RecipeFormProps
         saved = await updateRecipeFn({ data: { id: createdId, payload } })
       } else {
         saved = await createRecipeFn({ data: payload })
-        // Persist created ID immediately so a retry after image upload error updates instead of duplicating
         setCreatedId(saved.id)
       }
 
@@ -356,15 +421,18 @@ export function RecipeForm({ categories, tags, existingRecipe }: RecipeFormProps
         />
       </section>
 
-      <IngredientEditorPanel ingredients={ingredients} onIngredientsChange={setIngredients} />
+      <IngredientEditorPanel
+        ingredients={ingredients}
+        onIngredientsChange={handleIngredientsChange}
+      />
 
       <section className="card form-stack">
         <div className="cook-toolbar">
           <div>
             <h2 className="section-title">Elkészítési lépések &amp; Folyamatábra (DAG)</h2>
             <p className="muted-sm">
-              Ha lépéseket adsz meg, a recept oldalán interaktív Főzés mód, időzítők és folyamatábra
-              is elérhető lesz.
+              Ha lépéseket adsz meg, a recept oldalán interaktív Főzés mód, időzítők,
+              hozzávaló-hivatkozások és folyamatábra is elérhető lesz.
             </p>
           </div>
           <div className="segmented-control">
@@ -386,7 +454,11 @@ export function RecipeForm({ categories, tags, existingRecipe }: RecipeFormProps
         </div>
 
         <div className="cook-split-grid">
-          <StepEditorPanel steps={steps} onStepsChange={setSteps} />
+          <StepEditorPanel
+            steps={steps}
+            ingredients={ingredients}
+            onStepsChange={setSteps}
+          />
           <MermaidRenderer
             code={mermaidCode}
             title="Élő folyamatábra előnézet"

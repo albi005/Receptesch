@@ -7,68 +7,60 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Sparkles,
   Timer as TimerIcon,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { getStepCookStatus, stepsToMermaid, type DiagramDirection } from '~/lib/dag'
+import { segmentStepTextWithIngredients } from '~/lib/ingredientLinker'
 import { formatCountdown } from '~/lib/labels'
+import type { ScaledIngredient } from '~/lib/portionCalculator'
 import type { RecipeStepDto } from '~/lib/types'
 import { MermaidRenderer } from './MermaidRenderer'
 import { useTimers } from './TimerProvider'
+
+export interface ResolvedStepIngredient {
+  ingredient: ScaledIngredient
+  amountLabel: string
+  isPartial: boolean
+  note: string | null
+  isAuto: boolean
+}
 
 interface CookModePanelProps {
   recipeId: number
   recipeTitle: string
   steps: RecipeStepDto[]
+  completedSteps: Set<number>
+  onToggleStep: (stepNumber: number) => void
+  onResetProgress: () => void
+  resolvedStepIngredients: Map<number, ResolvedStepIngredient[]>
+  focusedIngredientId?: number | null
+  hoveredIngredientId?: number | null
+  pulseStepNumber?: number | null
+  onHoverIngredient?: (ingredientId: number | null) => void
+  onJumpToIngredient?: (ingredientId: number) => void
 }
 
-function loadSavedProgress(recipeId: number, validNumbers: Set<number>): Set<number> {
-  if (typeof window === 'undefined') return new Set()
-  try {
-    const raw = window.localStorage.getItem(`receptesch:cook:${recipeId}`)
-    if (!raw) return new Set()
-    const parsed = JSON.parse(raw) as unknown
-    if (!Array.isArray(parsed)) return new Set()
-    return new Set(parsed.filter((n): n is number => typeof n === 'number' && validNumbers.has(n)))
-  } catch {
-    return new Set()
-  }
-}
-
-export function CookModePanel({ recipeId, recipeTitle, steps }: CookModePanelProps) {
+export function CookModePanel({
+  recipeId,
+  recipeTitle,
+  steps,
+  completedSteps,
+  onToggleStep,
+  onResetProgress,
+  resolvedStepIngredients,
+  focusedIngredientId = null,
+  hoveredIngredientId = null,
+  pulseStepNumber = null,
+  onHoverIngredient,
+  onJumpToIngredient,
+}: CookModePanelProps) {
   const validNumbers = useMemo(() => new Set(steps.map((s) => s.stepNumber)), [steps])
   const { timers, startTimer, pauseTimer, resumeTimer } = useTimers()
 
   const [cookMode, setCookMode] = useState(true)
   const [direction, setDirection] = useState<DiagramDirection>('TD')
-  const [completedSteps, setCompletedSteps] = useState<Set<number>>(() => new Set())
-  const [hydrated, setHydrated] = useState(false)
-
-  useEffect(() => {
-    setCompletedSteps(loadSavedProgress(recipeId, validNumbers))
-    setHydrated(true)
-  }, [recipeId, validNumbers])
-
-  useEffect(() => {
-    if (!hydrated) return
-    try {
-      window.localStorage.setItem(
-        `receptesch:cook:${recipeId}`,
-        JSON.stringify(Array.from(completedSteps)),
-      )
-    } catch {
-      // Ignore storage quota issues
-    }
-  }, [hydrated, recipeId, completedSteps])
-
-  const toggleStep = useCallback((stepNumber: number) => {
-    setCompletedSteps((prev) => {
-      const next = new Set(prev)
-      if (next.has(stepNumber)) next.delete(stepNumber)
-      else next.add(stepNumber)
-      return next
-    })
-  }, [])
 
   const mermaidCode = useMemo(
     () =>
@@ -85,6 +77,8 @@ export function CookModePanel({ recipeId, recipeTitle, steps }: CookModePanelPro
   ).length
   const progressPct = steps.length > 0 ? Math.round((doneCount / steps.length) * 100) : 0
 
+  const activeHighlightIngId = hoveredIngredientId ?? focusedIngredientId
+
   return (
     <section className="card cook-section">
       <div className="cook-toolbar">
@@ -94,8 +88,8 @@ export function CookModePanel({ recipeId, recipeTitle, steps }: CookModePanelPro
           </h2>
           <p className="muted-sm">
             {cookMode
-              ? 'Kattints egy lépésre a kipipáláshoz, vagy indíts időzítőt a megadott időtartamokhoz.'
-              : 'Áttekintő nézet a lépések függőségi gráfjával és időzítőkkel.'}
+              ? 'Kattints egy lépésre a kipipáláshoz, egy hozzávalóra a pontos mennyiséghez, vagy indíts időzítőt.'
+              : 'Áttekintő nézet a lépések függőségi gráfjával, hozzávaló-hivatkozásokkal és időzítőkkel.'}
           </p>
         </div>
 
@@ -161,7 +155,7 @@ export function CookModePanel({ recipeId, recipeTitle, steps }: CookModePanelPro
                     <button
                       type="button"
                       className="btn-xs"
-                      onClick={() => setCompletedSteps(new Set())}
+                      onClick={onResetProgress}
                       title="Haladás törlése"
                     >
                       <RotateCcw size={12} /> Alaphelyzet
@@ -186,6 +180,22 @@ export function CookModePanel({ recipeId, recipeTitle, steps }: CookModePanelPro
               const activeTimer = timers.find(
                 (t) => t.recipeId === recipeId && t.stepNumber === step.stepNumber,
               )
+              const stepIngs = resolvedStepIngredients.get(step.stepNumber) ?? []
+              const stepIngById = new Map(stepIngs.map((si) => [si.ingredient.id, si]))
+
+              const containsFocusedIng =
+                activeHighlightIngId != null && stepIngById.has(activeHighlightIngId)
+              const isPulsing = pulseStepNumber === step.stepNumber
+
+              const descriptionSegments = step.description
+                ? segmentStepTextWithIngredients(
+                    step.description,
+                    stepIngs.map((si) => ({
+                      id: si.ingredient.id,
+                      name: si.ingredient.name,
+                    })),
+                  )
+                : []
 
               const handleStepTimerClick = (e: React.MouseEvent) => {
                 e.stopPropagation()
@@ -207,16 +217,24 @@ export function CookModePanel({ recipeId, recipeTitle, steps }: CookModePanelPro
               return (
                 <div
                   key={step.stepNumber}
+                  id={`cook-step-${step.stepNumber}`}
                   role={cookMode ? 'button' : undefined}
                   tabIndex={cookMode ? 0 : undefined}
-                  className={`cook-item ${cookMode ? `cook-item-${status}` : ''}`}
-                  onClick={cookMode ? () => toggleStep(step.stepNumber) : undefined}
+                  className={[
+                    'cook-item',
+                    cookMode ? `cook-item-${status}` : '',
+                    containsFocusedIng ? 'cook-item-ing-match' : '',
+                    isPulsing ? 'cook-item-pulse' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onClick={cookMode ? () => onToggleStep(step.stepNumber) : undefined}
                   onKeyDown={
                     cookMode
                       ? (e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault()
-                            toggleStep(step.stepNumber)
+                            onToggleStep(step.stepNumber)
                           }
                         }
                       : undefined
@@ -293,7 +311,76 @@ export function CookModePanel({ recipeId, recipeTitle, steps }: CookModePanelPro
                       </div>
                     </div>
 
-                    {step.description && <p className="cook-item-desc">{step.description}</p>}
+                    {descriptionSegments.length > 0 && (
+                      <p className="cook-item-desc">
+                        {descriptionSegments.map((seg, idx) => {
+                          if (seg.type === 'text') {
+                            return <span key={idx}>{seg.text}</span>
+                          }
+                          const resolved = stepIngById.get(seg.ingredient.id)
+                          if (!resolved) return <span key={idx}>{seg.text}</span>
+                          const isHighlighted = activeHighlightIngId === seg.ingredient.id
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              className={`inline-ing-chip ${isHighlighted ? 'inline-ing-chip-active' : ''}`}
+                              onMouseEnter={() => onHoverIngredient?.(seg.ingredient.id)}
+                              onMouseLeave={() => onHoverIngredient?.(null)}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                onJumpToIngredient?.(seg.ingredient.id)
+                              }}
+                              title={`${resolved.ingredient.name}: ${resolved.amountLabel}${
+                                resolved.note ? ` (${resolved.note})` : ''
+                              } — kattints a hozzávalóhoz ugráshoz`}
+                            >
+                              <span className="inline-ing-word">{seg.text}</span>
+                              {resolved.amountLabel && (
+                                <span className="inline-ing-qty">{resolved.amountLabel}</span>
+                              )}
+                            </button>
+                          )
+                        })}
+                      </p>
+                    )}
+
+                    {stepIngs.length > 0 && (
+                      <div className="step-ing-strip" aria-label="Lépés hozzávalói">
+                        {stepIngs.map((si) => {
+                          const isHighlighted = activeHighlightIngId === si.ingredient.id
+                          return (
+                            <button
+                              key={si.ingredient.id}
+                              type="button"
+                              className={[
+                                'step-ing-pill',
+                                si.isAuto ? 'step-ing-pill-auto' : '',
+                                isHighlighted ? 'step-ing-pill-active' : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' ')}
+                              onMouseEnter={() => onHoverIngredient?.(si.ingredient.id)}
+                              onMouseLeave={() => onHoverIngredient?.(null)}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                onJumpToIngredient?.(si.ingredient.id)
+                              }}
+                              title={
+                                si.isAuto
+                                  ? `Automatikusan párosítva — ugrás: ${si.ingredient.name}`
+                                  : `Ugrás a hozzávalóhoz: ${si.ingredient.name}`
+                              }
+                            >
+                              {si.isAuto && <Sparkles size={10} aria-hidden="true" />}
+                              {si.amountLabel && <strong>{si.amountLabel}</strong>}
+                              <span>{si.ingredient.name}</span>
+                              {si.note && <em className="step-ing-note">({si.note})</em>}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
 
                     {!cookMode && step.dependsOn.length > 0 && (
                       <small className="dep-note">
@@ -315,7 +402,7 @@ export function CookModePanel({ recipeId, recipeTitle, steps }: CookModePanelPro
                 ? 'Interaktív folyamatábra (kattints a csomópontokra)'
                 : 'Automatikusan generált folyamatábra'
             }
-            onStepNodeClick={cookMode ? toggleStep : undefined}
+            onStepNodeClick={cookMode ? onToggleStep : undefined}
           />
 
           {cookMode && (

@@ -9,10 +9,14 @@ import {
   User as UserIcon,
   UtensilsCrossed,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { findMentionedIngredients } from '~/lib/ingredientLinker'
 import { DIFFICULTY_LABELS, formatDateHu, formatDuration } from '~/lib/labels'
-import { scaleIngredients } from '~/lib/portionCalculator'
+import {
+  formatScaledStepIngredientAmount,
+  scaleIngredients,
+} from '~/lib/portionCalculator'
 import type { RecipeDetailDto } from '~/lib/types'
 import {
   deleteRecipeFn,
@@ -21,14 +25,27 @@ import {
   toggleStarFn,
 } from '~/server/recipes.functions'
 import { useAuth } from './AuthProvider'
-import { CookModePanel } from './CookModePanel'
-import { PortionCalculator } from './PortionCalculator'
+import { CookModePanel, type ResolvedStepIngredient } from './CookModePanel'
+import { PortionCalculator, type IngredientStepUsage } from './PortionCalculator'
 import { ShoppingListModal } from './ShoppingListModal'
 
 interface RecipeDetailViewProps {
   recipe: RecipeDetailDto
   onRecipeUpdated?: (updated: RecipeDetailDto) => void
   onRecipeDeleted?: () => void
+}
+
+function loadSavedProgress(recipeId: number, validNumbers: Set<number>): Set<number> {
+  if (typeof window === 'undefined') return new Set()
+  try {
+    const raw = window.localStorage.getItem(`receptesch:cook:${recipeId}`)
+    if (!raw) return new Set()
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return new Set()
+    return new Set(parsed.filter((n): n is number => typeof n === 'number' && validNumbers.has(n)))
+  } catch {
+    return new Set()
+  }
 }
 
 export function RecipeDetailView({
@@ -47,15 +64,176 @@ export function RecipeDetailView({
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
 
+  // Cook progress (shared with PortionCalculator to show "Felhasználva" badges)
+  const validStepNumbers = useMemo(
+    () => new Set(recipe.steps.map((s) => s.stepNumber)),
+    [recipe.steps],
+  )
+  const [completedSteps, setCompletedSteps] = useState<Set<number>>(() => new Set())
+  const [cookHydrated, setCookHydrated] = useState(false)
+
+  // Bidirectional ingredient <-> step focus/hover/pulse state
+  const [focusedIngredientId, setFocusedIngredientId] = useState<number | null>(null)
+  const [hoveredIngredientId, setHoveredIngredientId] = useState<number | null>(null)
+  const [pulseIngredientId, setPulseIngredientId] = useState<number | null>(null)
+  const [pulseStepNumber, setPulseStepNumber] = useState<number | null>(null)
+  const pulseTimerRef = useRef<number | null>(null)
+
   useEffect(() => {
     setTargetServings(recipe.baseServings)
     setActionError(null)
+    setFocusedIngredientId(null)
+    setHoveredIngredientId(null)
   }, [recipe.id, recipe.baseServings])
+
+  useEffect(() => {
+    setCompletedSteps(loadSavedProgress(recipe.id, validStepNumbers))
+    setCookHydrated(true)
+  }, [recipe.id, validStepNumbers])
+
+  useEffect(() => {
+    if (!cookHydrated) return
+    try {
+      window.localStorage.setItem(
+        `receptesch:cook:${recipe.id}`,
+        JSON.stringify(Array.from(completedSteps)),
+      )
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [cookHydrated, recipe.id, completedSteps])
+
+  useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current != null) window.clearTimeout(pulseTimerRef.current)
+    }
+  }, [])
+
+  const toggleStep = useCallback((stepNumber: number) => {
+    setCompletedSteps((prev) => {
+      const next = new Set(prev)
+      if (next.has(stepNumber)) next.delete(stepNumber)
+      else next.add(stepNumber)
+      return next
+    })
+  }, [])
+
+  const resetProgress = useCallback(() => {
+    setCompletedSteps(new Set())
+  }, [])
 
   const scaledIngredients = useMemo(
     () => scaleIngredients(recipe.ingredients, recipe.baseServings, targetServings),
     [recipe.ingredients, recipe.baseServings, targetServings],
   )
+
+  const scaledById = useMemo(
+    () => new Map(scaledIngredients.map((ing) => [ing.id, ing])),
+    [scaledIngredients],
+  )
+
+  // Resolve step -> ingredients (explicit DB links first, Hungarian auto-detection fallback)
+  const resolvedStepIngredients = useMemo(() => {
+    const map = new Map<number, ResolvedStepIngredient[]>()
+    const ingInputs = recipe.ingredients.map((i) => ({ id: i.id, name: i.name }))
+
+    for (const step of recipe.steps) {
+      if (step.ingredients && step.ingredients.length > 0) {
+        const list: ResolvedStepIngredient[] = []
+        for (const ref of step.ingredients) {
+          const scaled = scaledById.get(ref.ingredientId)
+          if (!scaled) continue
+          const amountLabel = formatScaledStepIngredientAmount(
+            scaled,
+            ref.amount,
+            recipe.baseServings,
+            targetServings,
+          )
+          list.push({
+            ingredient: scaled,
+            amountLabel,
+            isPartial: ref.amount != null,
+            note: ref.note,
+            isAuto: false,
+          })
+        }
+        map.set(step.stepNumber, list)
+      } else {
+        const mentionedIds = findMentionedIngredients(
+          `${step.title} ${step.description}`,
+          ingInputs,
+        )
+        const list: ResolvedStepIngredient[] = []
+        for (const ingId of mentionedIds) {
+          const scaled = scaledById.get(ingId)
+          if (!scaled) continue
+          const amountLabel = formatScaledStepIngredientAmount(
+            scaled,
+            null,
+            recipe.baseServings,
+            targetServings,
+          )
+          list.push({
+            ingredient: scaled,
+            amountLabel,
+            isPartial: false,
+            note: null,
+            isAuto: true,
+          })
+        }
+        map.set(step.stepNumber, list)
+      }
+    }
+    return map
+  }, [recipe.steps, recipe.ingredients, recipe.baseServings, targetServings, scaledById])
+
+  // Reverse map: ingredient -> steps using it
+  const stepUsageByIngredient = useMemo(() => {
+    const map = new Map<number, IngredientStepUsage[]>()
+    for (const step of recipe.steps) {
+      const ings = resolvedStepIngredients.get(step.stepNumber) ?? []
+      const isDone = completedSteps.has(step.stepNumber)
+      for (const si of ings) {
+        const list = map.get(si.ingredient.id) ?? []
+        list.push({
+          stepNumber: step.stepNumber,
+          stepTitle: step.title,
+          amountLabel: si.isPartial ? si.amountLabel : null,
+          note: si.note,
+          isAuto: si.isAuto,
+          isDone,
+        })
+        map.set(si.ingredient.id, list)
+      }
+    }
+    return map
+  }, [recipe.steps, resolvedStepIngredients, completedSteps])
+
+  const handleJumpToIngredient = useCallback((ingredientId: number) => {
+    setFocusedIngredientId(ingredientId)
+    setPulseIngredientId(ingredientId)
+    const el = document.getElementById(`ingredient-row-${ingredientId}`)
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+    if (pulseTimerRef.current != null) window.clearTimeout(pulseTimerRef.current)
+    pulseTimerRef.current = window.setTimeout(() => {
+      setPulseIngredientId(null)
+    }, 1600)
+  }, [])
+
+  const handleJumpToStep = useCallback((stepNumber: number, ingredientId: number) => {
+    setFocusedIngredientId(ingredientId)
+    setPulseStepNumber(stepNumber)
+    const el = document.getElementById(`cook-step-${stepNumber}`)
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+    if (pulseTimerRef.current != null) window.clearTimeout(pulseTimerRef.current)
+    pulseTimerRef.current = window.setTimeout(() => {
+      setPulseStepNumber(null)
+    }, 1600)
+  }, [])
 
   const canModify = Boolean(user && (isAdmin || user.id === recipe.author.id))
 
@@ -280,10 +458,30 @@ export function RecipeDetailView({
         onChangeTarget={setTargetServings}
         ingredients={scaledIngredients}
         onOpenShoppingList={() => setShoppingOpen(true)}
+        stepUsageByIngredient={stepUsageByIngredient}
+        focusedIngredientId={focusedIngredientId}
+        hoveredIngredientId={hoveredIngredientId}
+        pulseIngredientId={pulseIngredientId}
+        onSelectIngredient={setFocusedIngredientId}
+        onHoverIngredient={setHoveredIngredientId}
+        onJumpToStep={handleJumpToStep}
       />
 
       {recipe.steps.length > 0 ? (
-        <CookModePanel recipeId={recipe.id} recipeTitle={recipe.title} steps={recipe.steps} />
+        <CookModePanel
+          recipeId={recipe.id}
+          recipeTitle={recipe.title}
+          steps={recipe.steps}
+          completedSteps={completedSteps}
+          onToggleStep={toggleStep}
+          onResetProgress={resetProgress}
+          resolvedStepIngredients={resolvedStepIngredients}
+          focusedIngredientId={focusedIngredientId}
+          hoveredIngredientId={hoveredIngredientId}
+          pulseStepNumber={pulseStepNumber}
+          onHoverIngredient={setHoveredIngredientId}
+          onJumpToIngredient={handleJumpToIngredient}
+        />
       ) : (
         <section className="card">
           <h2 className="section-title">Elkészítés lépései</h2>
