@@ -26,7 +26,9 @@ export function getBootstrapAdminIds(): Set<string> {
   if (cachedBootstrapAdmins) return cachedBootstrapAdmins
   const ids = new Set<string>()
 
-  const adminsPath = path.resolve(process.cwd(), 'config/admins.properties')
+  const adminsPath =
+    process.env.RECEPTESCH_ADMINS_FILE ||
+    path.resolve(process.cwd(), 'config/admins.properties')
   if (fs.existsSync(adminsPath)) {
     const content = fs.readFileSync(adminsPath, 'utf8')
     for (const rawLine of content.split(/\r?\n/)) {

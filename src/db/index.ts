@@ -5,9 +5,23 @@ import * as schema from './schema'
 const DEFAULT_DB_URL = 'postgres://receptesch:receptesch@localhost:5432/receptesch'
 
 function createDb() {
-  const url = process.env.DATABASE_URL || DEFAULT_DB_URL
-  const client = new SQL(url)
-  return drizzle({ client, schema })
+  if (process.env.DATABASE_URL) {
+    return drizzle({ client: new SQL(process.env.DATABASE_URL), schema })
+  }
+  if (process.env.PGHOST) {
+    return drizzle({
+      client: new SQL({
+        adapter: 'postgres',
+        hostname: process.env.PGHOST,
+        database: process.env.PGDATABASE || 'receptesch',
+        username: process.env.PGUSER || 'receptesch',
+        ...(process.env.PGPASSWORD ? { password: process.env.PGPASSWORD } : {}),
+        ...(process.env.PGPORT ? { port: Number(process.env.PGPORT) } : {}),
+      }),
+      schema,
+    })
+  }
+  return drizzle({ client: new SQL(DEFAULT_DB_URL), schema })
 }
 
 type DbInstance = ReturnType<typeof createDb>
