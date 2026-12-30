@@ -306,4 +306,17 @@ describe('segmentStepTextWithIngredients', () => {
     ])
     expect(segments.map((segment) => segment.text).join('')).toBe(text)
   })
+
+  test('prefers exact single-word ingredient over multi-word head noun on tie', () => {
+    const candidates = [
+      { id: 1, name: 'Vaníliás cukor' },
+      { id: 2, name: 'Cukor' },
+    ]
+    const text = 'A tejfölt a cukorral és vaníliás cukorral kikeverjük.'
+    const segments = segmentStepTextWithIngredients(text, candidates)
+    expect(segments.filter((segment) => segment.type === 'ingredient')).toEqual([
+      { type: 'ingredient', text: 'cukorral', ingredient: candidates[1] },
+      { type: 'ingredient', text: 'vaníliás cukorral', ingredient: candidates[0] },
+    ])
+  })
 })

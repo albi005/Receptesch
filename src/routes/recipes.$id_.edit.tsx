@@ -4,7 +4,7 @@ import { getAuthStateFn } from '~/server/auth.functions'
 import { getRecipeByIdFn } from '~/server/recipes.functions'
 import { listCategoriesFn, listTagsFn } from '~/server/taxonomy.functions'
 
-export const Route = createFileRoute('/recipes/$id/edit')({
+export const Route = createFileRoute('/recipes/$id_/edit')({
   beforeLoad: async ({ params }) => {
     const auth = await getAuthStateFn()
     if (!auth.user) {

@@ -565,12 +565,13 @@ export function segmentStepTextWithIngredients<T extends { id: number; name: str
     return [{ type: 'text', text }]
   }
 
-  const matches: Array<Span & { ingredient: T; order: number }> = []
+  const matches: Array<Span & { ingredient: T; order: number; exactName: boolean }> = []
   candidates.forEach((ingredient, order) => {
     const form = buildIngredientForm(ingredient, order)
     if (!form) return
+    const exactName = form.phrase === null
     for (const span of findSpansForForm(tokens, form)) {
-      matches.push({ ...span, ingredient, order })
+      matches.push({ ...span, ingredient, order, exactName })
     }
   })
 
@@ -580,6 +581,7 @@ export function segmentStepTextWithIngredients<T extends { id: number; name: str
     (a, b) =>
       a.start - b.start ||
       b.end - b.start - (a.end - a.start) ||
+      Number(b.exactName) - Number(a.exactName) ||
       a.order - b.order,
   )
 
