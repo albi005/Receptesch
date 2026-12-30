@@ -1,27 +1,24 @@
 import { createFileRoute, Link, notFound, redirect } from '@tanstack/react-router'
 import { RecipeForm } from '~/components/RecipeForm'
-import { getAuthStateFn } from '~/server/auth.functions'
-import { getRecipeByIdFn } from '~/server/recipes.functions'
-import { listCategoriesFn, listTagsFn } from '~/server/taxonomy.functions'
+import {
+  getCachedRecipeEditData,
+  primeRecipeDetailCache,
+  primeTaxonomyOptionsCache,
+} from '~/lib/clientCache'
 
 export const Route = createFileRoute('/recipes/$id_/edit')({
-  beforeLoad: async ({ params }) => {
-    const auth = await getAuthStateFn()
-    if (!auth.user) {
+  beforeLoad: ({ context, params }) => {
+    if (!context.auth.user) {
       throw redirect({ to: '/login', search: { returnTo: `/recipes/${params.id}/edit` } })
     }
-    return { user: auth.user }
+    return { user: context.auth.user }
   },
   loader: async ({ params, context }) => {
     const numericId = Number(params.id)
     if (!Number.isInteger(numericId) || numericId <= 0) {
       throw notFound()
     }
-    const [categories, tags, recipe] = await Promise.all([
-      listCategoriesFn({ data: {} }),
-      listTagsFn({ data: {} }),
-      getRecipeByIdFn({ data: { id: numericId } }),
-    ])
+    const { categories, tags, recipe } = await getCachedRecipeEditData(numericId)
     if (!recipe) {
       throw notFound()
     }
@@ -43,6 +40,8 @@ export const Route = createFileRoute('/recipes/$id_/edit')({
 
 function EditRecipePage() {
   const { categories, tags, recipe, canModify } = Route.useLoaderData()
+  primeTaxonomyOptionsCache({ categories, tags })
+  primeRecipeDetailCache(recipe)
   if (!canModify) {
     return (
       <div className="state-box">

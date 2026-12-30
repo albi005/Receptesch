@@ -10,12 +10,12 @@ import { AuthProvider } from '~/components/AuthProvider'
 import { Navbar } from '~/components/Navbar'
 import { TimerDock } from '~/components/TimerDock'
 import { TimerProvider } from '~/components/TimerProvider'
-import { getAuthStateFn } from '~/server/auth.functions'
+import { getCachedAuthState, primeAuthCache } from '~/lib/clientCache'
 import appCss from '~/styles.css?url'
 
 export const Route = createRootRoute({
-  loader: async () => {
-    const auth = await getAuthStateFn()
+  beforeLoad: async () => {
+    const auth = await getCachedAuthState()
     return { auth }
   },
   head: () => ({
@@ -35,7 +35,8 @@ export const Route = createRootRoute({
 })
 
 function RootComponent() {
-  const { auth } = Route.useLoaderData()
+  const { auth } = Route.useRouteContext()
+  primeAuthCache(auth)
 
   return (
     <RootDocument>

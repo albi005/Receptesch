@@ -1,22 +1,16 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { RecipeForm } from '~/components/RecipeForm'
-import { getAuthStateFn } from '~/server/auth.functions'
-import { listCategoriesFn, listTagsFn } from '~/server/taxonomy.functions'
+import { getCachedTaxonomyOptions, primeTaxonomyOptionsCache } from '~/lib/clientCache'
 
 export const Route = createFileRoute('/recipes/new')({
-  beforeLoad: async () => {
-    const auth = await getAuthStateFn()
-    if (!auth.user) {
+  beforeLoad: ({ context }) => {
+    if (!context.auth.user) {
       throw redirect({ to: '/login', search: { returnTo: '/recipes/new' } })
     }
-    return { user: auth.user }
+    return { user: context.auth.user }
   },
   loader: async () => {
-    const [categories, tags] = await Promise.all([
-      listCategoriesFn({ data: {} }),
-      listTagsFn({ data: {} }),
-    ])
-    return { categories, tags }
+    return getCachedTaxonomyOptions()
   },
   head: () => ({ meta: [{ title: 'Új recept — Receptesch' }] }),
   component: NewRecipePage,
@@ -24,5 +18,6 @@ export const Route = createFileRoute('/recipes/new')({
 
 function NewRecipePage() {
   const { categories, tags } = Route.useLoaderData()
+  primeTaxonomyOptionsCache({ categories, tags })
   return <RecipeForm categories={categories} tags={tags} />
 }

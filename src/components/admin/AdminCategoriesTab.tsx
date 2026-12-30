@@ -1,5 +1,6 @@
 import { Check, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { invalidateTaxonomyCache } from '~/lib/clientCache'
 import type { CategoryDto } from '~/lib/types'
 import {
   createCategoryFn,
@@ -39,6 +40,7 @@ export function AdminCategoriesTab({ onSuccess, onError }: AdminCategoriesTabPro
     if (!newCategoryName.trim()) return
     try {
       await createCategoryFn({ data: { name: newCategoryName.trim() } })
+      invalidateTaxonomyCache()
       setNewCategoryName('')
       onSuccess('Új kategória létrehozva.')
       void loadCategories()
@@ -51,6 +53,7 @@ export function AdminCategoriesTab({ onSuccess, onError }: AdminCategoriesTabPro
     if (!editingCatName.trim()) return
     try {
       await updateCategoryFn({ data: { id, name: editingCatName.trim() } })
+      invalidateTaxonomyCache()
       setEditingCatId(null)
       onSuccess('Kategória átnevezve.')
       void loadCategories()
@@ -62,6 +65,7 @@ export function AdminCategoriesTab({ onSuccess, onError }: AdminCategoriesTabPro
   const confirmDeleteCategory = async (id: number, replacementId?: number) => {
     try {
       await deleteCategoryFn({ data: { id, replacementCategoryId: replacementId } })
+      invalidateTaxonomyCache()
       setDeletingCatId(null)
       onSuccess('Kategória törölve.')
       void loadCategories()

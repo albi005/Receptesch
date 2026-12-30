@@ -16,6 +16,20 @@ export default defineConfig({
       '~': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'icons',
+              test: /node_modules\/lucide-react/,
+            },
+          ],
+        },
+      },
+    },
+  },
   plugins: [
     tanstackStart(),
     nitro({

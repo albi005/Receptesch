@@ -7,6 +7,8 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { useRouter } from '@tanstack/react-router'
+import { clearClientCache, invalidateAuthCache, primeAuthCache } from '~/lib/clientCache'
 import { getAuthStateFn, logoutFn, type AuthStateDto } from '~/server/auth.functions'
 import type { UserDto } from '~/lib/types'
 
@@ -29,6 +31,7 @@ export function AuthProvider({
   initialAuth: AuthStateDto
   children: ReactNode
 }) {
+  const router = useRouter()
   const [auth, setAuth] = useState<AuthStateDto>(initialAuth)
 
   useEffect(() => {
@@ -37,12 +40,15 @@ export function AuthProvider({
 
   const refresh = useCallback(async () => {
     try {
+      invalidateAuthCache()
       const next = await getAuthStateFn()
+      primeAuthCache(next)
       setAuth(next)
+      await router.invalidate()
     } catch (err) {
       console.error('Failed to refresh auth state', err)
     }
-  }, [])
+  }, [router])
 
   const logout = useCallback(async () => {
     try {
@@ -50,9 +56,15 @@ export function AuthProvider({
     } catch (err) {
       console.error('Logout error', err)
     } finally {
-      setAuth((prev) => ({ ...prev, user: null }))
+      clearClientCache()
+      setAuth((prev) => {
+        const next = { ...prev, user: null }
+        primeAuthCache(next)
+        return next
+      })
+      await router.invalidate()
     }
-  }, [])
+  }, [router])
 
   const loginUrl = useCallback((returnTo?: string) => {
     if (returnTo && returnTo.startsWith('/') && !returnTo.startsWith('//')) {

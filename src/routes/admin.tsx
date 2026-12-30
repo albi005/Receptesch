@@ -4,20 +4,18 @@ import { useCallback, useState } from 'react'
 import { AdminCategoriesTab } from '~/components/admin/AdminCategoriesTab'
 import { AdminTagsTab } from '~/components/admin/AdminTagsTab'
 import { AdminUsersTab } from '~/components/admin/AdminUsersTab'
-import { getAuthStateFn } from '~/server/auth.functions'
 
 type AdminTab = 'users' | 'categories' | 'tags'
 
 export const Route = createFileRoute('/admin')({
-  beforeLoad: async () => {
-    const auth = await getAuthStateFn()
-    if (!auth.user) {
+  beforeLoad: ({ context }) => {
+    if (!context.auth.user) {
       throw redirect({ to: '/login', search: { returnTo: '/admin' } })
     }
-    if (auth.user.role !== 'ADMIN') {
+    if (context.auth.user.role !== 'ADMIN') {
       throw redirect({ to: '/' })
     }
-    return { user: auth.user }
+    return { user: context.auth.user }
   },
   head: () => ({ meta: [{ title: 'Admin panel — Receptesch' }] }),
   component: AdminPage,

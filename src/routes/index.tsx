@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { useAuth } from '~/components/AuthProvider'
 import { Pagination } from '~/components/Pagination'
 import { RecipeCard } from '~/components/RecipeCard'
+import { getCachedTaxonomy, primeTaxonomyCache } from '~/lib/clientCache'
 import { DIFFICULTY_LABELS, SORT_LABELS } from '~/lib/labels'
 import {
   DIFFICULTY_VALUES,
@@ -20,7 +21,6 @@ import type {
   VisibilityFilter,
 } from '~/lib/types'
 import { searchRecipesFn, toggleStarFn } from '~/server/recipes.functions'
-import { listCategoriesFn, listTagsFn } from '~/server/taxonomy.functions'
 
 const homeSearchSchema = z.object({
   q: z.string().optional(),
@@ -42,9 +42,8 @@ export const Route = createFileRoute('/')({
   validateSearch: homeSearchSchema,
   loaderDeps: ({ search }) => search,
   loader: async ({ deps }) => {
-    const [categories, tags, data] = await Promise.all([
-      listCategoriesFn({ data: {} }),
-      listTagsFn({ data: {} }),
+    const [taxonomy, data] = await Promise.all([
+      getCachedTaxonomy(),
       searchRecipesFn({
         data: {
           q: deps.q,
@@ -60,7 +59,7 @@ export const Route = createFileRoute('/')({
         },
       }),
     ])
-    return { categories, tags, data }
+    return { categories: taxonomy.categories, tags: taxonomy.tags, data }
   },
   head: () => ({ meta: [{ title: 'Receptesch — Receptek felfedezése' }] }),
   component: HomePage,
@@ -68,6 +67,7 @@ export const Route = createFileRoute('/')({
 
 function HomePage() {
   const { categories, tags, data: initialData } = Route.useLoaderData()
+  primeTaxonomyCache({ categories, tags })
   const search = Route.useSearch()
   const navigate = useNavigate({ from: '/' })
   const { user } = useAuth()

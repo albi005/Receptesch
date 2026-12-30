@@ -1,5 +1,6 @@
 import { Check, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { invalidateTaxonomyCache } from '~/lib/clientCache'
 import type { TagDto } from '~/lib/types'
 import {
   createTagFn,
@@ -37,6 +38,7 @@ export function AdminTagsTab({ onSuccess, onError }: AdminTagsTabProps) {
     if (!newTagName.trim()) return
     try {
       await createTagFn({ data: { name: newTagName.trim() } })
+      invalidateTaxonomyCache()
       setNewTagName('')
       onSuccess('Új címke létrehozva.')
       void loadTags()
@@ -49,6 +51,7 @@ export function AdminTagsTab({ onSuccess, onError }: AdminTagsTabProps) {
     if (!editingTagName.trim()) return
     try {
       await updateTagFn({ data: { id, name: editingTagName.trim() } })
+      invalidateTaxonomyCache()
       setEditingTagId(null)
       onSuccess('Címke átnevezve.')
       void loadTags()
@@ -63,6 +66,7 @@ export function AdminTagsTab({ onSuccess, onError }: AdminTagsTabProps) {
     }
     try {
       await deleteTagFn({ data: { id: tag.id } })
+      invalidateTaxonomyCache()
       onSuccess('Címke törölve.')
       void loadTags()
     } catch (err) {

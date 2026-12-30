@@ -1,10 +1,15 @@
 import { ArrowLeft, Globe, Link2, Lock, Plus, Save, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useRouter } from '@tanstack/react-router'
+import {
+  invalidateRecipeDetailCache,
+  invalidateTaxonomyCountsCache,
+  primeRecipeDetailCache,
+} from '~/lib/clientCache'
 import { stepsToMermaid, type DiagramDirection } from '~/lib/dag'
 import { DIFFICULTY_LABELS } from '~/lib/labels'
 import type { RecipeCreateUpdateInput } from '~/lib/schemas'
-import type { CategoryDto, Difficulty, RecipeDetailDto, TagDto } from '~/lib/types'
+import type { Difficulty, RecipeCategoryRef, RecipeDetailDto, RecipeTagRef } from '~/lib/types'
 import { createRecipeFn, updateRecipeFn } from '~/server/recipes.functions'
 import { CoverImageUploader } from './CoverImageUploader'
 import {
@@ -36,8 +41,8 @@ function normalizeSourceUrl(raw: string): string | null {
 }
 
 interface RecipeFormProps {
-  categories: CategoryDto[]
-  tags: TagDto[]
+  categories: RecipeCategoryRef[]
+  tags: RecipeTagRef[]
   existingRecipe?: RecipeDetailDto
 }
 
@@ -99,6 +104,7 @@ function buildInitialDrafts(existingRecipe?: RecipeDetailDto): {
 
 export function RecipeForm({ categories, tags, existingRecipe }: RecipeFormProps) {
   const navigate = useNavigate()
+  const router = useRouter()
   const [createdId, setCreatedId] = useState<number | null>(existingRecipe?.id ?? null)
   const isEdit = createdId != null
 
@@ -265,6 +271,7 @@ export function RecipeForm({ categories, tags, existingRecipe }: RecipeFormProps
         setCreatedId(saved.id)
       }
 
+      let imageChanged = false
       if (newImageFile) {
         const formData = new FormData()
         formData.append('file', newImageFile)
@@ -276,14 +283,23 @@ export function RecipeForm({ categories, tags, existingRecipe }: RecipeFormProps
           const body = (await uploadRes.json().catch(() => ({}))) as { detail?: string }
           throw new Error(body.detail ?? 'A borítókép feltöltése sikertelen.')
         }
+        imageChanged = true
       } else if (isEdit && removeExistingImage && existingImageUrl) {
         const delRes = await fetch(`/api/recipes/${saved.id}/image`, { method: 'DELETE' })
         if (!delRes.ok) {
           throw new Error('A borítókép törlése sikertelen.')
         }
         setExistingImageUrl(null)
+        imageChanged = true
       }
 
+      if (imageChanged) {
+        invalidateRecipeDetailCache(saved.id)
+      } else {
+        primeRecipeDetailCache(saved)
+      }
+      invalidateTaxonomyCountsCache()
+      await router.invalidate()
       await navigate({ to: '/recipes/$id', params: { id: String(saved.id) } })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Nem sikerült elmenteni a receptet.')

@@ -14,6 +14,11 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
+import {
+  invalidateRecipeDetailCache,
+  invalidateTaxonomyCountsCache,
+  primeRecipeDetailCache,
+} from '~/lib/clientCache'
 import { findMentionedIngredients } from '~/lib/ingredientLinker'
 import {
   DIFFICULTY_LABELS,
@@ -255,11 +260,13 @@ export function RecipeDetailView({
     setActionError(null)
     try {
       const data = await toggleStarFn({ data: { id: recipe.id, star: !recipe.starredByMe } })
-      onRecipeUpdated?.({
+      const updated = {
         ...recipe,
         starredByMe: data.starred,
         starCount: data.starCount,
-      })
+      }
+      primeRecipeDetailCache(updated)
+      onRecipeUpdated?.(updated)
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Nem sikerült módosítani a csillagozást.')
     } finally {
@@ -275,6 +282,8 @@ export function RecipeDetailView({
       const updated = await setRecipePrivacyFn({
         data: { id: recipe.id, isPrivate: !recipe.isPrivate },
       })
+      primeRecipeDetailCache(updated)
+      invalidateTaxonomyCountsCache()
       onRecipeUpdated?.(updated)
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Nem sikerült módosítani a láthatóságot.')
@@ -292,6 +301,8 @@ export function RecipeDetailView({
     setActionError(null)
     try {
       const forked = await forkRecipeFn({ data: { id: recipe.id } })
+      primeRecipeDetailCache(forked)
+      invalidateTaxonomyCountsCache()
       await navigate({ to: '/recipes/$id/edit', params: { id: String(forked.id) } })
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Nem sikerült lemásolni a receptet.')
@@ -306,6 +317,8 @@ export function RecipeDetailView({
     setActionError(null)
     try {
       await deleteRecipeFn({ data: { id: recipe.id } })
+      invalidateRecipeDetailCache(recipe.id)
+      invalidateTaxonomyCountsCache()
       if (onRecipeDeleted) {
         onRecipeDeleted()
       } else {

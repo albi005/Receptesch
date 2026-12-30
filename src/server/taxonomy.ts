@@ -2,11 +2,26 @@ import { and, count, eq, ne, or, type SQL } from 'drizzle-orm'
 import { categories, db, recipes, recipeTags, tags } from '~/db'
 import { namedItemSchema } from '~/lib/schemas'
 import { compareHu, toSlug } from '~/lib/slug'
-import type { CategoryDto, TagDto, UserDto } from '~/lib/types'
+import type { CategoryDto, RecipeCategoryRef, RecipeTagRef, TagDto, UserDto } from '~/lib/types'
 import { AppError } from './errors'
 
 export interface ListTaxonomyOptions {
   includePrivateAll?: boolean
+}
+
+export async function listTaxonomyOptions(): Promise<{
+  categories: RecipeCategoryRef[]
+  tags: RecipeTagRef[]
+}> {
+  const [catRows, tagRows] = await Promise.all([
+    db.select({ id: categories.id, name: categories.name, slug: categories.slug }).from(categories),
+    db.select({ id: tags.id, name: tags.name, slug: tags.slug }).from(tags),
+  ])
+
+  return {
+    categories: catRows.sort((a, b) => compareHu(a.name, b.name) || a.id - b.id),
+    tags: tagRows.sort((a, b) => compareHu(a.name, b.name) || a.id - b.id),
+  }
 }
 
 function buildRecipeVisibilityCondition(viewer: UserDto | null): SQL {

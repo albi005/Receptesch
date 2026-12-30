@@ -6,7 +6,6 @@ import { Pagination } from '~/components/Pagination'
 import { RecipeCard } from '~/components/RecipeCard'
 import { VISIBILITY_FILTER_VALUES } from '~/lib/schemas'
 import type { PageResponse, RecipeSummaryDto, VisibilityFilter } from '~/lib/types'
-import { getAuthStateFn } from '~/server/auth.functions'
 import { searchRecipesFn, toggleStarFn } from '~/server/recipes.functions'
 
 export const Route = createFileRoute('/my-recipes')({
@@ -14,12 +13,11 @@ export const Route = createFileRoute('/my-recipes')({
     page: z.coerce.number().int().min(0).optional().catch(undefined),
     visibility: z.enum(VISIBILITY_FILTER_VALUES).optional().catch(undefined),
   }),
-  beforeLoad: async () => {
-    const auth = await getAuthStateFn()
-    if (!auth.user) {
+  beforeLoad: ({ context }) => {
+    if (!context.auth.user) {
       throw redirect({ to: '/login', search: { returnTo: '/my-recipes' } })
     }
-    return { user: auth.user }
+    return { user: context.auth.user }
   },
   loaderDeps: ({ search }) => search,
   loader: ({ deps, context }) =>

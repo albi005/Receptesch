@@ -2,25 +2,26 @@ import { createFileRoute } from '@tanstack/react-router'
 import { Dices, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { RecipeDetailView } from '~/components/RecipeDetailView'
+import { getCachedTaxonomyOptions, primeTaxonomyOptionsCache } from '~/lib/clientCache'
 import { DIFFICULTY_LABELS } from '~/lib/labels'
 import type { Difficulty, RecipeDetailDto } from '~/lib/types'
 import { getRandomRecipeFn } from '~/server/recipes.functions'
-import { listCategoriesFn } from '~/server/taxonomy.functions'
 
 export const Route = createFileRoute('/random')({
   loader: async () => {
-    const [categories, initialRecipe] = await Promise.all([
-      listCategoriesFn({ data: {} }),
+    const [taxonomy, initialRecipe] = await Promise.all([
+      getCachedTaxonomyOptions(),
       getRandomRecipeFn({ data: {} }),
     ])
-    return { categories, initialRecipe }
+    return { categories: taxonomy.categories, tags: taxonomy.tags, initialRecipe }
   },
   head: () => ({ meta: [{ title: 'Véletlen recept — Receptesch' }] }),
   component: RandomPage,
 })
 
 function RandomPage() {
-  const { categories, initialRecipe } = Route.useLoaderData()
+  const { categories, tags, initialRecipe } = Route.useLoaderData()
+  primeTaxonomyOptionsCache({ categories, tags })
   const [categoryId, setCategoryId] = useState('')
   const [difficulty, setDifficulty] = useState<Difficulty | ''>('')
   const [maxTotalTime, setMaxTotalTime] = useState('')

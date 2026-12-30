@@ -2,8 +2,8 @@ import { createFileRoute, Link, notFound } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { RecipeDetailView } from '~/components/RecipeDetailView'
+import { getCachedRecipeDetail, primeRecipeDetailCache } from '~/lib/clientCache'
 import type { RecipeDetailDto } from '~/lib/types'
-import { getRecipeByIdFn } from '~/server/recipes.functions'
 
 export const Route = createFileRoute('/recipes/$id')({
   loader: async ({ params }) => {
@@ -11,7 +11,7 @@ export const Route = createFileRoute('/recipes/$id')({
     if (!Number.isInteger(numericId) || numericId <= 0) {
       throw notFound()
     }
-    const recipe = await getRecipeByIdFn({ data: { id: numericId } })
+    const recipe = await getCachedRecipeDetail(numericId)
     if (!recipe) {
       throw notFound()
     }
@@ -56,6 +56,7 @@ export const Route = createFileRoute('/recipes/$id')({
 
 function RecipeDetailPage() {
   const { recipe: initialRecipe } = Route.useLoaderData()
+  primeRecipeDetailCache(initialRecipe)
   const [recipe, setRecipe] = useState<RecipeDetailDto>(initialRecipe)
 
   useEffect(() => {

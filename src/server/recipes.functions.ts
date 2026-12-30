@@ -7,11 +7,14 @@ import {
 } from '~/lib/schemas'
 import type {
   PageResponse,
+  RecipeCategoryRef,
   RecipeDetailDto,
   RecipeSummaryDto,
+  RecipeTagRef,
   StarStatusResponse,
 } from '~/lib/types'
 import { getCurrentUser, requireUser } from './auth'
+import { listTaxonomyOptions } from './taxonomy'
 import {
   createRecipe,
   deleteRecipe,
@@ -74,6 +77,29 @@ export const getRecipeByIdFn = createServerFn({ method: 'GET' })
       return null
     }
   })
+
+export const getRecipeEditDataFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ id: z.number().int().positive() }))
+  .handler(
+    async ({
+      data,
+    }): Promise<{
+      categories: RecipeCategoryRef[]
+      tags: RecipeTagRef[]
+      recipe: RecipeDetailDto | null
+    }> => {
+      const viewer = await getCurrentUser()
+      const [taxonomy, recipe] = await Promise.all([
+        listTaxonomyOptions(),
+        getRecipeById(data.id, viewer).catch(() => null),
+      ])
+      return {
+        categories: taxonomy.categories,
+        tags: taxonomy.tags,
+        recipe,
+      }
+    },
+  )
 
 export const createRecipeFn = createServerFn({ method: 'POST' })
   .validator(recipeCreateUpdateSchema)

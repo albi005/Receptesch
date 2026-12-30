@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { namedItemSchema } from '~/lib/schemas'
-import type { CategoryDto, TagDto } from '~/lib/types'
+import type { CategoryDto, RecipeCategoryRef, RecipeTagRef, TagDto } from '~/lib/types'
 import { getCurrentUser, requireAdmin } from './auth'
 import {
   createCategory,
@@ -10,9 +10,24 @@ import {
   deleteTag,
   listCategories,
   listTags,
+  listTaxonomyOptions,
   updateCategory,
   updateTag,
 } from './taxonomy'
+
+export const getTaxonomyFn = createServerFn({ method: 'GET' }).handler(
+  async (): Promise<{ categories: CategoryDto[]; tags: TagDto[] }> => {
+    const viewer = await getCurrentUser()
+    const [categories, tags] = await Promise.all([listCategories(viewer), listTags(viewer)])
+    return { categories, tags }
+  },
+)
+
+export const getTaxonomyOptionsFn = createServerFn({ method: 'GET' }).handler(
+  async (): Promise<{ categories: RecipeCategoryRef[]; tags: RecipeTagRef[] }> => {
+    return listTaxonomyOptions()
+  },
+)
 
 export const listCategoriesFn = createServerFn({ method: 'GET' })
   .validator(z.object({ includePrivateAll: z.boolean().optional() }).optional())

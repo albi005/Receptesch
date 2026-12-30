@@ -4,12 +4,11 @@ import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import { Pagination } from '~/components/Pagination'
 import { RecipeCard } from '~/components/RecipeCard'
+import { getCachedTaxonomyOptions, primeTaxonomyOptionsCache } from '~/lib/clientCache'
 import { DIFFICULTY_LABELS } from '~/lib/labels'
 import { DIFFICULTY_VALUES } from '~/lib/schemas'
 import type { Difficulty, PageResponse, RecipeSummaryDto } from '~/lib/types'
-import { getAuthStateFn } from '~/server/auth.functions'
 import { searchRecipesFn, toggleStarFn } from '~/server/recipes.functions'
-import { listCategoriesFn } from '~/server/taxonomy.functions'
 
 const favoritesSearchSchema = z.object({
   q: z.string().optional(),
@@ -20,17 +19,16 @@ const favoritesSearchSchema = z.object({
 
 export const Route = createFileRoute('/favorites')({
   validateSearch: favoritesSearchSchema,
-  beforeLoad: async () => {
-    const auth = await getAuthStateFn()
-    if (!auth.user) {
+  beforeLoad: ({ context }) => {
+    if (!context.auth.user) {
       throw redirect({ to: '/login', search: { returnTo: '/favorites' } })
     }
-    return { user: auth.user }
+    return { user: context.auth.user }
   },
   loaderDeps: ({ search }) => search,
   loader: async ({ deps }) => {
-    const [categories, data] = await Promise.all([
-      listCategoriesFn({ data: {} }),
+    const [taxonomy, data] = await Promise.all([
+      getCachedTaxonomyOptions(),
       searchRecipesFn({
         data: {
           q: deps.q,
@@ -43,14 +41,15 @@ export const Route = createFileRoute('/favorites')({
         },
       }),
     ])
-    return { categories, data }
+    return { categories: taxonomy.categories, tags: taxonomy.tags, data }
   },
   head: () => ({ meta: [{ title: 'Kedvenceim — Receptesch' }] }),
   component: FavoritesPage,
 })
 
 function FavoritesPage() {
-  const { categories, data: initialData } = Route.useLoaderData()
+  const { categories, tags, data: initialData } = Route.useLoaderData()
+  primeTaxonomyOptionsCache({ categories, tags })
   const search = Route.useSearch()
   const navigate = useNavigate({ from: '/favorites' })
 

@@ -4,15 +4,14 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '~/components/AuthProvider'
 import { McpSettingsSection } from '~/components/McpSettingsSection'
 import { formatDateHu, ROLE_LABELS } from '~/lib/labels'
-import { getAuthStateFn, listMcpTokensFn, updateProfileFn } from '~/server/auth.functions'
+import { listMcpTokensFn, updateProfileFn } from '~/server/auth.functions'
 
 export const Route = createFileRoute('/profile')({
-  beforeLoad: async () => {
-    const auth = await getAuthStateFn()
-    if (!auth.user) {
+  beforeLoad: ({ context }) => {
+    if (!context.auth.user) {
       throw redirect({ to: '/login', search: { returnTo: '/profile' } })
     }
-    return { user: auth.user }
+    return { user: context.auth.user }
   },
   loader: async () => {
     const tokens = await listMcpTokensFn()
