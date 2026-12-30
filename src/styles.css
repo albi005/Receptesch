@@ -2854,3 +2854,96 @@ textarea {
   background: var(--surface);
   font-size: 0.82rem;
 }
+
+/* Recipe sources (detail view & form editor) */
+.hero-sources {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hero-sources-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-subtle);
+  padding-top: 4px;
+}
+
+.hero-sources-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-decoration: none;
+  max-width: 100%;
+}
+
+.source-chip-link {
+  color: var(--accent-hover);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.source-chip-link:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  text-decoration: none;
+}
+
+.source-chip-host {
+  color: var(--text-subtle);
+  font-size: 0.75rem;
+}
+
+.source-editor-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.source-editor-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+}
+
+.source-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.source-editor-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (max-width: 640px) {
+  .source-editor-row {
+    grid-template-columns: 1fr auto;
+  }
+
+  .source-editor-row > input:first-child {
+    grid-column: 1 / -1;
+  }
+}

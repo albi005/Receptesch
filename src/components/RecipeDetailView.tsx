@@ -1,7 +1,10 @@
 import {
+  BookOpen,
   Clock,
+  ExternalLink,
   GitFork,
   Globe,
+  Link2,
   Lock,
   Pencil,
   Star,
@@ -12,7 +15,13 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { findMentionedIngredients } from '~/lib/ingredientLinker'
-import { DIFFICULTY_LABELS, formatDateHu, formatDuration } from '~/lib/labels'
+import {
+  DIFFICULTY_LABELS,
+  formatDateHu,
+  formatDuration,
+  formatSourceHost,
+  formatSourceUrlLabel,
+} from '~/lib/labels'
 import {
   formatScaledStepIngredientAmount,
   scaleIngredients,
@@ -386,6 +395,46 @@ export function RecipeDetailView({
                   #{tag.name}
                 </span>
               ))}
+            </div>
+          )}
+
+          {recipe.sources.length > 0 && (
+            <div className="hero-sources">
+              <span className="hero-sources-label">
+                <Link2 size={13} />
+                {recipe.sources.length === 1 ? 'Forrás:' : 'Források:'}
+              </span>
+              <div className="hero-sources-list">
+                {recipe.sources.map((src) => {
+                  if (src.url) {
+                    const host = formatSourceHost(src.url)
+                    const text = src.label || formatSourceUrlLabel(src.url)
+                    const showHost =
+                      Boolean(src.label && host) &&
+                      !src.label!.toLowerCase().includes(host!.toLowerCase())
+                    return (
+                      <a
+                        key={src.id}
+                        href={src.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="source-chip source-chip-link"
+                        title={src.url}
+                      >
+                        <ExternalLink size={12} />
+                        <span>{text}</span>
+                        {showHost && <span className="source-chip-host">({host})</span>}
+                      </a>
+                    )
+                  }
+                  return (
+                    <span key={src.id} className="source-chip">
+                      <BookOpen size={12} />
+                      <span>{src.label}</span>
+                    </span>
+                  )
+                })}
+              </div>
             </div>
           )}
 

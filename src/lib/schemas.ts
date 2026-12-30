@@ -56,6 +56,44 @@ export const recipeStepInputSchema = z.object({
   ingredients: z.array(stepIngredientInputSchema).default([]),
 })
 
+export const recipeSourceInputSchema = z
+  .object({
+    label: z.string().trim().max(120, 'A forrás neve legfeljebb 120 karakter lehet.').nullable().optional(),
+    url: z.string().trim().max(2048, 'A forrás linkje túl hosszú.').nullable().optional(),
+  })
+  .superRefine((src, ctx) => {
+    const label = src.label?.trim() || ''
+    const url = src.url?.trim() || ''
+    if (!label && !url) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['label'],
+        message: 'A forráshoz adj meg megnevezést vagy linket.',
+      })
+      return
+    }
+    if (url) {
+      try {
+        const parsed = new URL(url)
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['url'],
+            message: 'A forrás linkje http:// vagy https:// címmel kezdődjön.',
+          })
+        }
+      } catch {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['url'],
+          message: 'A forrás linkje érvényes URL legyen (pl. https://...).',
+        })
+      }
+    }
+  })
+
+export type RecipeSourceInput = z.infer<typeof recipeSourceInputSchema>
+
 export const recipeCreateUpdateSchema = z.object({
   title: z
     .string()
@@ -70,6 +108,10 @@ export const recipeCreateUpdateSchema = z.object({
   isPrivate: z.boolean().default(false),
   categoryId: z.number().int().positive(),
   tagIds: z.array(z.number().int().positive()).default([]),
+  sources: z
+    .array(recipeSourceInputSchema)
+    .max(20, 'Legfeljebb 20 forrás adható meg.')
+    .default([]),
   ingredients: z
     .array(recipeIngredientInputSchema)
     .min(1, 'Legalább egy hozzávaló megadása kötelező.'),

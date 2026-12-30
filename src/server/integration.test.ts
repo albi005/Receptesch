@@ -178,7 +178,7 @@ describe('MCP tokens and Streamable HTTP server', () => {
     expect(toolNames).toContain('create_recipe')
     expect(toolNames).toContain('search_recipes')
 
-    // 2. create_recipe via MCP (private)
+    // 2. create_recipe via MCP (private, with multiple sources)
     const { transport: t2 } = await createMcpServerForUser(alice, { baseUrl: 'http://localhost:3000' })
     const createReq = new Request('http://localhost:3000/mcp', {
       method: 'POST',
@@ -197,6 +197,10 @@ describe('MCP tokens and Streamable HTTP server', () => {
             description: 'Ügynök által hozzáadva',
             categoryId,
             isPrivate: true,
+            sources: [
+              { url: 'https://www.nosalty.hu/recept/mcp-teszt' },
+              { label: 'Nagymama receptfüzete', url: null },
+            ],
             ingredients: [{ name: 'Tészta', amount: 200, unit: 'G', scalable: true }],
             steps: [{ stepNumber: 1, title: 'Főzés', description: 'Forró vízben', durationMin: 8, dependsOn: [] }],
           },
@@ -206,12 +210,33 @@ describe('MCP tokens and Streamable HTTP server', () => {
     const createRes = await t2.handleRequest(createReq)
     expect(createRes.status).toBe(200)
     const createJson = (await createRes.json()) as {
-      result: { structuredContent: { id: number; webUrl: string; isPrivate: boolean } }
+      result: {
+        structuredContent: {
+          id: number
+          webUrl: string
+          isPrivate: boolean
+          sources: Array<{ label: string | null; url: string | null }>
+        }
+      }
     }
     const mcpRecipeId = createJson.result.structuredContent.id
     createdRecipeIds.push(mcpRecipeId)
     expect(createJson.result.structuredContent.isPrivate).toBe(true)
     expect(createJson.result.structuredContent.webUrl).toBe(`http://localhost:3000/recipes/${mcpRecipeId}`)
+    expect(createJson.result.structuredContent.sources).toHaveLength(2)
+    expect(createJson.result.structuredContent.sources[0].url).toBe('https://www.nosalty.hu/recept/mcp-teszt')
+    expect(createJson.result.structuredContent.sources[1].label).toBe('Nagymama receptfüzete')
+
+    // Search matches source URL/label
+    const sourceSearch = await searchRecipes({ q: 'mcp-teszt' }, alice)
+    expect(sourceSearch.items.some((r) => r.id === mcpRecipeId)).toBe(true)
+
+    // Forking preserves sources
+    const forkedMcp = await forkRecipe(mcpRecipeId, alice)
+    createdRecipeIds.push(forkedMcp.id)
+    expect(forkedMcp.sources).toHaveLength(2)
+    expect(forkedMcp.sources[0].url).toBe('https://www.nosalty.hu/recept/mcp-teszt')
+    await deleteRecipe(forkedMcp.id, alice)
 
     // Clean up recipe & revoke token
     await deleteRecipe(mcpRecipeId, alice)

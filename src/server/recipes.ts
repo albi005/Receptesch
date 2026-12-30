@@ -18,6 +18,7 @@ import {
   db,
   recipeIngredients,
   recipes,
+  recipeSources,
   recipeStars,
   recipeStepDependencies,
   recipeStepIngredients,
@@ -121,6 +122,17 @@ function buildFilterConditions(
               and(
                 eq(recipeIngredients.recipeId, recipes.id),
                 ilike(recipeIngredients.name, pattern),
+              ),
+            ),
+        ),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(recipeSources)
+            .where(
+              and(
+                eq(recipeSources.recipeId, recipes.id),
+                or(ilike(recipeSources.label, pattern), ilike(recipeSources.url, pattern)),
               ),
             ),
         ),
@@ -389,13 +401,19 @@ export async function getRecipeById(
     throw new AppError(404, 'A recept nem található.')
   }
 
-  const [tagRows, ingredientRows, stepRows, starCountRows, starredRows, forkedFromRows] =
+  const [tagRows, sourceRows, ingredientRows, stepRows, starCountRows, starredRows, forkedFromRows] =
     await Promise.all([
       db
         .select({ id: tags.id, name: tags.name, slug: tags.slug })
         .from(recipeTags)
         .innerJoin(tags, eq(recipeTags.tagId, tags.id))
         .where(eq(recipeTags.recipeId, id)),
+
+      db
+        .select()
+        .from(recipeSources)
+        .where(eq(recipeSources.recipeId, id))
+        .orderBy(asc(recipeSources.sortOrder), asc(recipeSources.id)),
 
       db
         .select()
@@ -511,6 +529,11 @@ export async function getRecipeById(
       : null,
     starCount: Number(starCountRows[0]?.cnt ?? 0),
     starredByMe: starredRows.length > 0,
+    sources: sourceRows.map((src) => ({
+      id: src.id,
+      label: src.label ?? null,
+      url: src.url ?? null,
+    })),
     ingredients: ingredientRows.map((ing) => ({
       id: ing.id,
       name: ing.name,
@@ -620,11 +643,23 @@ async function insertChildren(
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
   recipeId: number,
   tagIds: number[],
+  sources: RecipeCreateUpdateInput['sources'],
   ingredients: RecipeCreateUpdateInput['ingredients'],
   steps: RecipeCreateUpdateInput['steps'],
 ) {
   if (tagIds.length > 0) {
     await tx.insert(recipeTags).values(tagIds.map((tagId) => ({ recipeId, tagId })))
+  }
+
+  if (sources.length > 0) {
+    await tx.insert(recipeSources).values(
+      sources.map((src, idx) => ({
+        recipeId,
+        sortOrder: idx,
+        label: src.label?.trim() || null,
+        url: src.url?.trim() || null,
+      })),
+    )
   }
 
   let insertedIngredientIds: number[] = []
@@ -731,7 +766,7 @@ export async function createRecipe(
       })
       .returning({ id: recipes.id })
 
-    await insertChildren(tx, created.id, uniqueTags, input.ingredients, input.steps)
+    await insertChildren(tx, created.id, uniqueTags, input.sources, input.ingredients, input.steps)
     return created.id
   })
 
@@ -769,10 +804,11 @@ export async function updateRecipe(
       .where(eq(recipes.id, id))
 
     await tx.delete(recipeTags).where(eq(recipeTags.recipeId, id))
+    await tx.delete(recipeSources).where(eq(recipeSources.recipeId, id))
     await tx.delete(recipeIngredients).where(eq(recipeIngredients.recipeId, id))
     await tx.delete(recipeSteps).where(eq(recipeSteps.recipeId, id))
 
-    await insertChildren(tx, id, uniqueTags, input.ingredients, input.steps)
+    await insertChildren(tx, id, uniqueTags, input.sources, input.ingredients, input.steps)
   })
 
   return getRecipeById(id, user)
@@ -865,6 +901,10 @@ export async function forkRecipe(id: number, user: UserDto): Promise<RecipeDetai
         tx,
         created.id,
         original.tags.map((t) => t.id),
+        original.sources.map((s) => ({
+          label: s.label,
+          url: s.url,
+        })),
         original.ingredients.map((i) => ({
           name: i.name,
           amount: i.amount,

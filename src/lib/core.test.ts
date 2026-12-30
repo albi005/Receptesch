@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { getStepCookStatus, stepsToMermaid, validateStepDag, wouldCreateCycle } from './dag'
-import { formatCountdown, formatDuration } from './labels'
+import { formatCountdown, formatDuration, formatSourceHost, formatSourceUrlLabel } from './labels'
 import { formatNumberHu, scaleIngredient } from './portionCalculator'
+import { recipeSourceInputSchema } from './schemas'
 import { buildShoppingListText } from './shoppingList'
 import { compareHu, escapeLikePattern, toSlug } from './slug'
 
@@ -101,5 +102,32 @@ describe('Labels, countdown & Hungarian helpers', () => {
     expect(compareHu('cukor', 'csirke')).toBeLessThan(0)
     expect(compareHu('olaj', 'őszibarack')).toBeLessThan(0)
     expect(escapeLikePattern('100%_test\\a')).toBe('100\\%\\_test\\\\a')
+  })
+})
+
+describe('Recipe sources validation and formatting', () => {
+  test('accepts URL-only, label-only, and combined sources', () => {
+    expect(recipeSourceInputSchema.safeParse({ url: 'https://www.nosalty.hu/recept/teszt' }).success).toBe(true)
+    expect(recipeSourceInputSchema.safeParse({ label: 'Nagymama receptfüzete, 42. o.' }).success).toBe(true)
+    expect(
+      recipeSourceInputSchema.safeParse({
+        label: 'NoSalty',
+        url: 'https://www.nosalty.hu/recept/teszt',
+      }).success,
+    ).toBe(true)
+  })
+
+  test('rejects empty sources and non-http(s) URLs', () => {
+    expect(recipeSourceInputSchema.safeParse({ label: '   ', url: '' }).success).toBe(false)
+    expect(recipeSourceInputSchema.safeParse({ url: 'javascript:alert(1)' }).success).toBe(false)
+    expect(recipeSourceInputSchema.safeParse({ url: 'not a url' }).success).toBe(false)
+  })
+
+  test('formats source host and display URL cleanly', () => {
+    expect(formatSourceHost('https://www.nosalty.hu/recept/gyors-chilis-bab')).toBe('nosalty.hu')
+    expect(formatSourceUrlLabel('https://www.nosalty.hu/recept/gyors-chilis-bab')).toBe(
+      'nosalty.hu/recept/gyors-chilis-bab',
+    )
+    expect(formatSourceUrlLabel('https://streetkitchen.hu/')).toBe('streetkitchen.hu')
   })
 })

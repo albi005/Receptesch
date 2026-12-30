@@ -60,3 +60,25 @@ export function formatCountdown(totalSeconds: number): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`
 }
+
+export function formatSourceHost(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl)
+    return parsed.hostname.replace(/^www\./i, '')
+  } catch {
+    return null
+  }
+}
+
+export function formatSourceUrlLabel(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl)
+    const host = parsed.hostname.replace(/^www\./i, '')
+    const path = parsed.pathname.replace(/\/+$/, '')
+    if (!path) return host
+    const combined = `${host}${path}`
+    return combined.length > 52 ? `${combined.slice(0, 49)}…` : combined
+  } catch {
+    return rawUrl
+  }
+}

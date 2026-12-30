@@ -126,6 +126,20 @@ export const recipeTags = pgTable(
   (t) => [primaryKey({ columns: [t.recipeId, t.tagId] })],
 )
 
+export const recipeSources = pgTable(
+  'recipe_sources',
+  {
+    id: bigint('id', { mode: 'number' }).generatedByDefaultAsIdentity().primaryKey(),
+    recipeId: bigint('recipe_id', { mode: 'number' })
+      .notNull()
+      .references(() => recipes.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').notNull().default(0),
+    label: varchar('label', { length: 120 }),
+    url: varchar('url', { length: 2048 }),
+  },
+  (t) => [index('idx_sources_recipe').on(t.recipeId, t.sortOrder)],
+)
+
 export const recipeIngredients = pgTable(
   'recipe_ingredients',
   {

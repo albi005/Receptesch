@@ -12,6 +12,7 @@ import {
   TAG_MATCH_MODE_VALUES,
   VISIBILITY_FILTER_VALUES,
   recipeIngredientInputSchema,
+  recipeSourceInputSchema,
   recipeStepInputSchema,
 } from '~/lib/schemas'
 import type { RecipeDetailDto, UserDto } from '~/lib/types'
@@ -60,6 +61,10 @@ function recipeDetailToInput(recipe: RecipeDetailDto) {
     isPrivate: recipe.isPrivate,
     categoryId: recipe.category.id,
     tagIds: recipe.tags.map((tag) => tag.id),
+    sources: recipe.sources.map((source) => ({
+      label: source.label,
+      url: source.url,
+    })),
     ingredients: recipe.ingredients.map((ingredient) => ({
       name: ingredient.name,
       amount: ingredient.amount,
@@ -99,6 +104,10 @@ async function assertCanModifyRecipe(id: number, user: UserDto): Promise<void> {
     )
   }
 }
+
+const sourceInputSchema = recipeSourceInputSchema.describe(
+  'Recipe source/attribution (URL, cookbook, blog, YouTube video, etc.). Provide at least one of label or url.',
+)
 
 const ingredientInputSchema = recipeIngredientInputSchema.describe(
   'Recipe ingredient. Use unit values from list_categories_and_tags; scalable ingredients need a positive amount.',
@@ -159,6 +168,11 @@ const recipeCreateFields = {
     .array(z.number().int().positive())
     .default([])
     .describe('Tag IDs returned by list_categories_and_tags.'),
+  sources: z
+    .array(sourceInputSchema)
+    .max(20, 'Legfeljebb 20 forrás adható meg.')
+    .default([])
+    .describe('Optional list of recipe sources (URLs and/or labels like book or author credits).'),
   ingredients: z
     .array(ingredientInputSchema)
     .min(1, 'Legalább egy hozzávaló megadása kötelező.')
@@ -231,6 +245,11 @@ const updateRecipeInputSchema = z.object({
     .array(z.number().int().positive())
     .optional()
     .describe('Replacement tag ID list from list_categories_and_tags.'),
+  sources: z
+    .array(sourceInputSchema)
+    .max(20, 'Legfeljebb 20 forrás adható meg.')
+    .optional()
+    .describe('Replacement source list (URLs and/or labels).'),
   ingredients: z
     .array(ingredientInputSchema)
     .min(1, 'Legalább egy hozzávaló megadása kötelező.')

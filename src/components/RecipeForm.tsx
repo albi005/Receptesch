@@ -1,4 +1,4 @@
-import { ArrowLeft, Globe, Lock, Save } from 'lucide-react'
+import { ArrowLeft, Globe, Link2, Lock, Plus, Save, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { stepsToMermaid, type DiagramDirection } from '~/lib/dag'
@@ -15,6 +15,25 @@ import {
 } from './IngredientEditorPanel'
 import { MermaidRenderer } from './MermaidRenderer'
 import { StepEditorPanel, type StepDraft } from './StepEditorPanel'
+
+interface SourceDraft {
+  key: number
+  label: string
+  url: string
+}
+
+let nextSourceKey = 1
+
+function createEmptySource(): SourceDraft {
+  return { key: nextSourceKey++, label: '', url: '' }
+}
+
+function normalizeSourceUrl(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed)) return trimmed
+  return `https://${trimmed}`
+}
 
 interface RecipeFormProps {
   categories: CategoryDto[]
@@ -99,6 +118,14 @@ export function RecipeForm({ categories, tags, existingRecipe }: RecipeFormProps
   const [selectedTagIds, setSelectedTagIds] = useState<number[]>(
     existingRecipe?.tags.map((t) => t.id) ?? [],
   )
+  const [sources, setSources] = useState<SourceDraft[]>(
+    () =>
+      existingRecipe?.sources.map((src) => ({
+        key: nextSourceKey++,
+        label: src.label ?? '',
+        url: src.url ?? '',
+      })) ?? [],
+  )
 
   const initialDrafts = useMemo(() => buildInitialDrafts(existingRecipe), [existingRecipe])
   const [ingredients, setIngredients] = useState<IngredientDraft[]>(() => initialDrafts.ingredients)
@@ -137,6 +164,19 @@ export function RecipeForm({ categories, tags, existingRecipe }: RecipeFormProps
     )
   }
 
+  const addSource = () => {
+    if (sources.length >= 20) return
+    setSources((prev) => [...prev, createEmptySource()])
+  }
+
+  const updateSource = (key: number, patch: Partial<Omit<SourceDraft, 'key'>>) => {
+    setSources((prev) => prev.map((s) => (s.key === key ? { ...s, ...patch } : s)))
+  }
+
+  const removeSource = (key: number) => {
+    setSources((prev) => prev.filter((s) => s.key !== key))
+  }
+
   const handleImageSelect = (file: File) => {
     if (newImagePreview) URL.revokeObjectURL(newImagePreview)
     setNewImageFile(file)
@@ -165,6 +205,13 @@ export function RecipeForm({ categories, tags, existingRecipe }: RecipeFormProps
     const indexByKey = new Map<number, number>()
     cleanedIngredients.forEach((ing, idx) => indexByKey.set(ing.key, idx))
 
+    const cleanedSources = sources
+      .map((s) => ({
+        label: s.label.trim() || null,
+        url: normalizeSourceUrl(s.url),
+      }))
+      .filter((s) => s.label != null || s.url != null)
+
     const payload: RecipeCreateUpdateInput = {
       title: title.trim(),
       description: description.trim(),
@@ -175,6 +222,7 @@ export function RecipeForm({ categories, tags, existingRecipe }: RecipeFormProps
       isPrivate,
       categoryId,
       tagIds: selectedTagIds,
+      sources: cleanedSources,
       ingredients: cleanedIngredients.map((ing) => ({
         name: ing.name.trim(),
         amount:
@@ -411,6 +459,61 @@ export function RecipeForm({ categories, tags, existingRecipe }: RecipeFormProps
               )
             })}
           </div>
+        </div>
+
+        <div className="field">
+          <div className="source-editor-header">
+            <div>
+              <span className="source-editor-label">
+                <Link2 size={14} /> Források
+              </span>
+              <p className="muted-sm">
+                Weboldal, videó vagy szakácskönyv — több forrást is megadhatsz.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={sources.length >= 20}
+              onClick={addSource}
+            >
+              <Plus size={14} /> Forrás
+            </button>
+          </div>
+
+          {sources.length > 0 && (
+            <div className="source-editor-list">
+              {sources.map((src) => (
+                <div key={src.key} className="source-editor-row">
+                  <input
+                    type="text"
+                    maxLength={2048}
+                    placeholder="Link (pl. https://nosalty.hu/...)"
+                    aria-label="Forrás linkje"
+                    value={src.url}
+                    onChange={(e) => updateSource(src.key, { url: e.target.value })}
+                  />
+                  <input
+                    type="text"
+                    maxLength={120}
+                    placeholder="Megnevezés (opcionális, pl. NoSalty, Nagymama receptje)"
+                    aria-label="Forrás megnevezése"
+                    value={src.label}
+                    onChange={(e) => updateSource(src.key, { label: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm icon-only-btn"
+                    title="Forrás eltávolítása"
+                    aria-label="Forrás eltávolítása"
+                    onClick={() => removeSource(src.key)}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <CoverImageUploader

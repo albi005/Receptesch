@@ -67,6 +67,12 @@ export interface RecipeIngredientDto {
   note: string | null
 }
 
+export interface RecipeSourceDto {
+  id: number
+  label: string | null
+  url: string | null
+}
+
 export interface StepIngredientRef {
   ingredientId: number
   ingredientIndex: number
@@ -107,6 +113,7 @@ export interface RecipeSummaryDto {
 
 export interface RecipeDetailDto extends Omit<RecipeSummaryDto, 'hasFlowchart'> {
   forkedFrom: ForkedFromRef | null
+  sources: RecipeSourceDto[]
   ingredients: RecipeIngredientDto[]
   steps: RecipeStepDto[]
 }
